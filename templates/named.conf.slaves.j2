@@ -1,0 +1,21 @@
+// WARNING: this file is managed by ansible (role bind: templates/named.conf.slaves.j2)
+
+{% for zone in dns_zones %}
+zone "{{ zone }}" {
+    type slave;
+    masters { "masters-dns"; };
+    notify yes;
+    allow-query { any; };
+    file "/etc/bind/slaves/{{ zone }}";
+};
+{% endfor %}
+
+{% for zone in dns_dynamic_zones %}
+zone "{{ zone }}" {
+    type slave;
+    masters { "masters-dns"; };
+    notify yes;
+    allow-query { any; };
+    file "/etc/bind/slaves/{{ zone }}";
+};
+{% endfor %}

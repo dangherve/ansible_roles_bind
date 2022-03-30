@@ -1,0 +1,8 @@
+---
+dns_type: "" # master or slave
+dns_masters_ips: []
+dns_slaves_ips: []
+dns_zones: []
+dns_dynamic_zones: []
+dns_rnd_key_name: rndc-key
+dns_nq_ips: []

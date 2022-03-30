@@ -1,0 +1,11 @@
+---
+- name: Reload bind
+  action: service name=bind9 state=reloaded enabled=yes
+
+- name: check bind configuration
+  shell: "named-checkconf /etc/bind/named.conf"
+  register: result
+  changed_when: "result.rc != 0"
+
+- name: rndc reload
+  shell: "rndc reload"

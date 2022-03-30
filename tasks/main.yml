@@ -1,0 +1,92 @@
+---
+- name: Install bind9
+  apt: name=bind9 update_cache=yes state=present
+  tags:
+    - bind
+
+- name: Create dynamic folder
+  file: path=/etc/bind/dynamic state=directory owner=bind group=bind mode="0755"
+  when: dns_type == "master" and dns_dynamic_zones
+  tags:
+    - bind
+
+- name: Create slaves folder
+  file: path=/etc/bind/slaves state=directory owner=bind group=bind mode="0755"
+  when: dns_type == "slave"
+  tags:
+    - bind
+
+- name: Install named.conf and named.conf.options
+  template:
+    src: "{{ item }}.j2"
+    dest: "/etc/bind/{{ item }}"
+    owner: root
+    group: root
+    backup: yes
+    mode: "0644"
+  notify:
+   - check bind configuration
+   - Reload bind
+  tags:
+    - bind
+  with_items:
+    - named.conf
+    - named.conf.options
+
+- name: Install named.conf.local and named.conf.dynamic
+  template:
+    src: "{{ item }}.j2"
+    dest: "/etc/bind/{{ item }}"
+    owner: root
+    group: root
+    backup: yes
+    mode: "0644"
+  notify:
+   - check bind configuration
+   - Reload bind
+  when: dns_type == "master"
+  with_items:
+    - named.conf.local
+    - named.conf.dynamic
+  tags:
+    - bind
+
+- name: Install named.conf.slaves
+  template:
+    src: named.conf.slaves.j2
+    dest: /etc/bind/named.conf.slaves
+    owner: root
+    group: root
+    backup: yes
+    mode: "0644"
+  notify:
+   - check bind configuration
+   - Reload bind
+  when: dns_type == "slave"
+  tags:
+    - bind
+
+- name: create zone directory
+  file:
+    path: /etc/bind/zones
+    state: directory
+    mode: '0755'
+
+- name: Install zone files
+  copy:
+    src: "zones/db.{{ item }}"
+    dest: "/etc/bind/zones/db.{{ item }}"
+    mode: "0644"
+    backup: yes
+  with_items: "{{ dns_zones }}"
+  notify:
+    - check bind configuration
+    - rndc reload
+  when: dns_type == "master"
+  tags: [bind, bind-zones]
+
+- name: "Start and enable bind service"
+  service : name=bind9 state=started enabled=yes
+  tags:
+    - bind
+

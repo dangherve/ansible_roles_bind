@@ -1,0 +1,16 @@
+// WARNING: this file is managed by ansible (roles/bind/named.conf.dynamic.j2)
+
+include "/etc/bind/rndc.key";
+
+{% for zone in dns_dynamic_zones %}
+zone "{{ zone }}" {
+    type master;
+    file "/etc/bind/dynamic/db.{{ zone }}";
+    notify yes;
+    zone-statistics yes;
+    also-notify { "slaves"; };
+    allow-query { any; };
+    allow-transfer { "slaves"; };
+    allow-update { key "{{ dns_rnd_key_name }}" ; } ;
+};
+{% endfor %}

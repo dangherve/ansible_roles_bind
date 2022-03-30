@@ -1,0 +1,15 @@
+#!/bin/bash
+# WARNING: this file is managed by ansible (roles/bind/files/update-bind)
+
+ZONES=/etc/bind/zones
+
+cd $ZONES
+git fetch
+files=$(git diff --name-only origin/master | grep '^db.')
+git pull
+for file in $files; do
+  ZONENAME=$(echo $file| sed 's/db.//')
+  echo "reload $ZONENAME"
+  rndc reload $ZONENAME
+done
+
