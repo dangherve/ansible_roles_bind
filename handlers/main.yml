@@ -7,5 +7,12 @@
   register: result
   changed_when: "result.rc != 0"
 
+
+- name: check bind zone
+  shell: "named-checkzone {{ item }} /etc/bind/zones/db.{{ item }}"
+  register: result
+  changed_when: "result.rc != 0"
+  with_items: "{{ dns_zones }}"
+
 - name: rndc reload
   shell: "rndc reload"

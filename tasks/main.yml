@@ -80,7 +80,7 @@
     backup: yes
   with_items: "{{ dns_zones }}"
   notify:
-    - check bind configuration
+    - check bind zone
     - rndc reload
   when: dns_type == "master"
   tags: [bind, bind-zones]
