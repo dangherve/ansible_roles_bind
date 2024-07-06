@@ -1,4 +1,7 @@
 
+
+- include_tasks: "setup-{{ ansible_os_family }}.yml"
+
 - name: Install named.conf and named.conf.options
   template:
     src: "{{ item }}.j2"
