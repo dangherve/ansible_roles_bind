@@ -2,6 +2,16 @@
 
 - include_tasks: "setup-{{ ansible_os_family }}.yml"
 
+- name: Check if config file exists
+  ansible.builtin.stat:
+    path: /etc/bind/named.conf.default-zones
+  register: config_file_status
+
+- name: Set variable if config file exists
+  ansible.builtin.set_fact:
+    default_zone: true
+  when: config_file_status.stat.exists
+
 - name: Install named.conf and named.conf.options
   template:
     src: "{{ item }}.j2"

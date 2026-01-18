@@ -8,5 +8,8 @@ include "/etc/bind/named.conf.dynamic";
 {% if dns_type == "slave" %}
 include "/etc/bind/named.conf.slaves";
 {% endif %}
+
+{% if default_zone is defined %}
 include "/etc/bind/named.conf.default-zones";
+{% endif %}
 
