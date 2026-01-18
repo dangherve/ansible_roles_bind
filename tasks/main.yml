@@ -71,6 +71,25 @@
   when: dns_type == "master"
   tags: [bind, bind-zones]
 
+- name: extract rndc key
+  shell: "grep secret /etc/bind/rndc.key |grep -o '\"[^\"]*\"' | tr -d '\"'"
+  register: dns_secret_cmd
+
+- name: Install nsupdate
+  template:
+    src: nsupdate.conf.j2
+    dest: /etc/letsencrypt/nsupdate.conf
+    owner: root
+    group: root
+    backup: yes
+    mode: "0600"
+  notify:
+   - check bind configuration
+   - Reload bind
+  tags:
+    - bind
+
+
 - name: "Start and enable bind service"
   service : name=bind9 state=started enabled=yes
   tags:
