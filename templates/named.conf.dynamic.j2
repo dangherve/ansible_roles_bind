@@ -5,7 +5,7 @@ include "/etc/bind/rndc.key";
 {% for zone in dns_dynamic_zones %}
 zone "{{ zone }}" {
     type master;
-    file "/etc/bind/dynamic/db.{{ zone }}";
+    file "{{ bindZoneDirectory }}db.{{ zone }}";
     notify yes;
     zone-statistics yes;
     also-notify { "slaves"; };

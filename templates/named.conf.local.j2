@@ -3,7 +3,7 @@
 {% for zone in dns_zones %}
 zone "{{ zone }}" {
     type master;
-    file "/etc/bind/zones/db.{{ zone }}";
+    file "{{ bindZoneDirectory }}db.{{ zone }}";
     notify yes;
     also-notify { "slaves"; };
     allow-query { any; };

@@ -9,7 +9,7 @@
 
 
 - name: check bind zone
-  shell: "named-checkzone {{ item }} /etc/bind/zones/db.{{ item }}"
+  shell: "named-checkzone {{ item }} {{ bindZoneDirectory }}db.{{ item }}"
   register: result
   changed_when: "result.rc != 0"
   with_items: "{{ dns_zones }}"

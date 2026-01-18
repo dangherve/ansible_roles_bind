@@ -61,7 +61,7 @@
 - name: Install zone files
   copy:
     src: "zones/db.{{ item }}"
-    dest: "/etc/bind/zones/db.{{ item }}"
+    dest: "{{ bindZoneDirectory }}db.{{ item }}"
     mode: "0644"
     backup: yes
   with_items: "{{ dns_zones }}"
