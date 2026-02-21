@@ -1,5 +1,5 @@
 ---
-- name: Reload bind
+- name: reload bind
   action: service name=bind9 state=reloaded enabled=yes
 
 - name: check bind configuration

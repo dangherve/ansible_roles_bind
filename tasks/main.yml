@@ -75,20 +75,29 @@
     mode: "0644"
     backup: yes
   with_items: "{{ dns_zones }}"
+  register: result
   notify:
     - check bind zone
-    - rndc reload
+    - reload bind
   when: dns_type == "master"
+  tags: [bind, bind-zones]
+
+- name: remove dynamic file
+  file:
+    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
+    state: absent
+  with_items: "{{ dns_zones }}"
+  when: result.changed is true
   tags: [bind, bind-zones]
 
 - name: extract rndc key
   shell: "grep secret /etc/bind/rndc.key |grep -o '\"[^\"]*\"' | tr -d '\"'"
   register: dns_secret_cmd
 
-- name: Install nsupdate
+- name: generate nsupdate.conf
   template:
     src: nsupdate.conf.j2
-    dest: /etc/letsencrypt/nsupdate.conf
+    dest: /etc/bind/nsupdate.conf
     owner: root
     group: root
     backup: yes
@@ -99,10 +108,22 @@
   tags:
     - bind
 
-
 - name: "Start and enable bind service"
   service : name=bind9 state=started enabled=yes
   tags:
     - bind
 
 - meta: flush_handlers
+
+- name: SOA check
+  shell: nslookup -type=soa {{ item }} 127.0.0.1 |grep serial |grep -o [0-9]*
+  register: soa_result
+  with_items: "{{ dns_zones }}"
+
+
+- debug:
+    msg: "{{ item }} {{ soa_result.results[index].stdout }}"
+  loop: "{{ dns_zones }}"
+  loop_control:
+    index_var: index
+
