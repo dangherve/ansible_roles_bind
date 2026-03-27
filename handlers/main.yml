@@ -2,6 +2,9 @@
 - name: reload bind
   action: service name=bind9 state=reloaded enabled=yes
 
+- name: restart bind
+  action: service name=bind9 state=restarted enabled=yes
+
 - name: check bind configuration
   shell: "named-checkconf /etc/bind/named.conf"
   register: result

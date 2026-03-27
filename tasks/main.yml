@@ -22,7 +22,7 @@
     mode: "0644"
   notify:
    - check bind configuration
-   - Reload bind
+   - reload bind
   tags:
     - bind
   with_items:
@@ -57,7 +57,7 @@
     mode: "0644"
   notify:
    - check bind configuration
-   - Reload bind
+   - reload bind
   when: dns_type == "slave"
   tags:
     - bind
@@ -78,7 +78,7 @@
   register: result
   notify:
     - check bind zone
-    - reload bind
+    - restart bind
   when: dns_type == "master"
   tags: [bind, bind-zones]
 
@@ -104,7 +104,7 @@
     mode: "0600"
   notify:
    - check bind configuration
-   - Reload bind
+   - reload bind
   tags:
     - bind
 
