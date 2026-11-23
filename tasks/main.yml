@@ -39,7 +39,7 @@
     mode: "0644"
   notify:
    - check bind configuration
-   - Reload bind
+   - reload bind
   when: dns_type == "master"
   with_items:
     - named.conf.local
