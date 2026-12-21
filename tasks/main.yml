@@ -4,10 +4,9 @@
     that:
       - dns_type in ['master', 'slave']
       - static_names | intersect(dynamic_names) | length == 0
-      - bind_dynamic_zone_files | difference(dns_dynamic_zones) | length == 0
     fail_msg: >-
       Set dns_type to master or slave. Keep dns_zones and dns_dynamic_zones
-      separate. Every bind_dynamic_zone_files entry must be in dns_dynamic_zones.
+      separate.
   vars:
     static_names: "{{ dns_zones | map('lower') | map('regex_replace', '[.]$', '') | list }}"
     dynamic_names: "{{ dns_dynamic_zones | map('lower') | map('regex_replace', '[.]$', '') | list }}"
@@ -126,17 +125,6 @@
   diff: false
   when: dns_type == "master" and dns_dynamic_zones | length > 0
   tags: [bind]
-
-- name: Apply edits from Git to existing dynamic zone files
-  bind_zone_file:
-    zone: "{{ item }}"
-    source: "{{ lookup('ansible.builtin.file', 'zones/db.' ~ item, rstrip=false) }}"
-    live_file: "{{ bindZoneDirectory }}db.{{ item }}"
-    key_file: /etc/bind/dns-update.key
-    state_dir: /var/lib/ansible-bind
-  loop: "{{ bind_dynamic_zone_files }}"
-  when: dns_type == "master"
-  tags: [bind, bind-zones]
 
 - name: SOA check
   ansible.builtin.shell: nslookup -type=soa {{ item | quote }} 127.0.0.1 | grep serial | grep -o '[0-9]*'

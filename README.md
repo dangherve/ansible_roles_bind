@@ -37,9 +37,7 @@ shown. The parent and child can use the same authoritative servers.
    your own domain, nameservers, addresses and serials.
 2. Merge the [zone lists](examples/delegated-host/zones.yml) into the
    inventory on both servers. Put `example.com` in `dns_zones` and
-   `titi.example.com` in `dns_dynamic_zones`. Leave both out of
-   `bind_dynamic_zone_files` (empty by default). The role skips its optional
-   Python module for these zones.
+   `titi.example.com` in `dns_dynamic_zones`.
 3. [Configure the update key](#configure-dynamic-dns-updates) on the primary
    and run the full `bind` tag on the primary and secondaries. The role
    initializes missing dynamic files before replacing static files. It skips
@@ -68,42 +66,6 @@ Keep records at and below `titi` in the child, including TXT records such as
 delegation cannot override the child's answer. Each independently updated
 sibling needs its own delegation. For many hosts, consider one shared dynamic
 zone such as `dyn.example.com` if names like `titi.dyn.example.com` work for you.
-
-## Optional Git edits within a dynamic zone
-
-Keep editing `files/zones/db.<zone>` in standard BIND syntax. For a zone that
-also accepts live DNS updates, remove its name from `dns_zones` and enable
-file deployments for that dynamic zone. Keep other zone entries unchanged.
-
-```yaml
-dns_dynamic_zones:
-  - dyn.example.com
-bind_dynamic_zone_files:
-  - dyn.example.com
-```
-
-1. On the primary, use `rndc zonestatus dyn.example.com` to verify the active
-   path. Back up the base file and its journal. If the base file is missing,
-   recover it before deploying. Do not delete the journal.
-2. Start with the last deployed Git file. Configure the update key below and
-   run the full `bind` tag. The first run checks the Git records against the
-   file plus journal and saves a root-only copy in
-   `/var/lib/ansible-bind/db.<zone>`. Extra live records are allowed.
-   If Git contains values missing from BIND, reconcile the file first.
-3. Edit the zone file in Git as usual. Preview edits with `--check -t bind-zones`
-   and deploy with `-t bind-zones`. You do not need to define records in YAML.
-
-The role uses `named-checkzone` to compare the last accepted file, the edited
-file and BIND's current data. It sends changes to the local primary with
-`nsupdate` using the installed TSIG key. The live database and journal stay
-under BIND's control. The serial is maintained by BIND. Changes to the Git
-serial alone have no effect on the live serial.
-
-If both Git and a live client changed the same name and record type, deployment
-stops. Compare the values, reconcile the Git file with the live values and run
-again. A concurrent serial change also blocks the update. The saved file only
-advances after a successful deployment. Use self-contained zone files. Manage
-SOA settings and DNSSEC-generated records separately.
 
 ## Configure dynamic DNS updates
 

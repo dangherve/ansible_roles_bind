@@ -4,8 +4,6 @@ dns_masters_ips: []
 dns_slaves_ips: []
 dns_zones: []
 dns_dynamic_zones: []
-# Dynamic zones whose Git files should also supply ongoing changes.
-bind_dynamic_zone_files: []
 dns_nq_ips: []
 
 bindZoneDirectory: /var/lib/bind/
