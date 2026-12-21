@@ -10,6 +10,17 @@
     dynamic_names: "{{ dns_dynamic_zones | map('lower') | map('regex_replace', '[.]$', '') | list }}"
   tags: [bind, bind-zones]
 
+- name: Check the zones selected for signed record updates
+  ansible.builtin.assert:
+    that:
+      - bind_dynamic_records is mapping
+      - bind_dynamic_records.keys() | difference(dns_dynamic_zones) | length == 0
+      - dns_type != "master" or not bind_dynamic_records or bind_update_key_secret | length > 0
+    fail_msg: >-
+      Each bind_dynamic_records key must be in dns_dynamic_zones.
+      The primary also needs vault_bind_update_key_secret for signed updates.
+  tags: [bind, bind-zones]
+
 - name: Require a dedicated update key for dynamic zones
   ansible.builtin.assert:
     that:
@@ -123,6 +134,17 @@
   diff: false
   when: dns_type == "master" and dns_dynamic_zones | length > 0
   tags: [bind]
+
+- name: Apply Git-managed values without replacing live dynamic zone files
+  bind_dynamic_values:
+    zone: "{{ item }}"
+    records: "{{ bind_dynamic_records[item] }}"
+    key_name: "{{ bind_update_key_name }}"
+    key_algorithm: "{{ bind_update_key_algorithm }}"
+    key_secret: "{{ bind_update_key_secret }}"
+  loop: "{{ bind_dynamic_records.keys() | list }}"
+  when: dns_type == "master"
+  tags: [bind, bind-zones]
 
 - name: SOA check
   ansible.builtin.shell: nslookup -type=soa {{ item | quote }} 127.0.0.1 | grep serial | grep -o '[0-9]*'

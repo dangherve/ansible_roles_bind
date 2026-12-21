@@ -4,6 +4,8 @@ dns_masters_ips: []
 dns_slaves_ips: []
 dns_zones: []
 dns_dynamic_zones: []
+# Optional exact A, AAAA and TXT values managed via RFC 2136, keyed by zone.
+bind_dynamic_records: {}
 dns_nq_ips: []
 
 bindZoneDirectory: /var/lib/bind/

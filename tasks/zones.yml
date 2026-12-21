@@ -27,14 +27,19 @@
   register: bind_zone_journals
 
 - name: Protect pending DNS updates
-  ansible.builtin.assert:
-    that: not item.stat.exists
-    fail_msg: >-
-      {{ item.item }} has a journal. Recover the live zone with BIND and
-      reconcile its records before installing a zone file from Git.
-  loop: "{{ bind_zone_journals.results }}"
-  loop_control:
-    label: "{{ item.item }}"
+  ansible.builtin.fail:
+    msg: >-
+      {{ item }} has a journal. No zone files were replaced.
+      {% if item in bind_new_dynamic_zones %}
+      The dynamic zone's base file is missing. Check rndc zonestatus {{ item }}
+      and recover the active file before seeding from Git.
+      {% else %}
+      This zone is in dns_zones. If it accepts live updates, move it to
+      dns_dynamic_zones and use bind_dynamic_records for Git-managed values.
+      Otherwise reconcile BIND's live records with Git before converting to static.
+      {% endif %}
+      Do not delete the journal by hand.
+  loop: "{{ bind_zone_journals.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
 - name: Install validated static zone files
   ansible.builtin.copy:
