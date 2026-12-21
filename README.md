@@ -67,6 +67,44 @@ delegation cannot override the child's answer. Each independently updated
 sibling needs its own delegation. For many hosts, consider one shared dynamic
 zone such as `dyn.example.com` if names like `titi.dyn.example.com` work for you.
 
+## Remove a dynamic zone
+
+To retire `titi.example.com`, stop clients updating it and remove the
+delegation from the parent file in Git, including any DS record. Increment
+the parent's SOA serial. If you need the name to keep resolving, put its
+replacement records in the parent and account for cached delegations.
+
+In the **same deployment**, move the zone from `dns_dynamic_zones` to
+`dns_dynamic_zones_to_remove` on the primary and secondaries. Use its exact
+original spelling. Keep all other zones in their existing lists.
+
+```yaml
+dns_zones:
+  - example.com
+dns_dynamic_zones: []
+dns_dynamic_zones_to_remove:
+  - titi.example.com
+```
+
+Preview and apply the full role using your inventory and Vault settings.
+
+```sh
+ansible-playbook bind.yml -l bind -t bind --check
+ansible-playbook bind.yml -l bind -t bind
+```
+
+The role checks the loaded zone and its file path with `rndc -r zonestatus`.
+After reload, BIND must confirm the zone is absent before the role moves
+its file and any journal into a unique private directory under
+`bind_zone_archive_directory` (default `/var/backups/ansible-bind`) on each
+server. The task output shows the archive path. Keep the primary file and
+journal together for recovery. The Git seed remains unchanged.
+
+The removal list defaults to `[]`. Omitting a zone from the active lists
+alone removes its configuration and leaves the files in place. Already
+unloaded zones are skipped. Neither `--check` nor `-t bind-zones` moves files.
+Clear the removal list after verifying the change on every server.
+
 ## Configure dynamic DNS updates
 
 Only a primary with entries in `dns_dynamic_zones` needs an update secret.
