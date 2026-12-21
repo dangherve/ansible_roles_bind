@@ -8,3 +8,4 @@ dns_rnd_key_name: rndc-key
 dns_nq_ips: []
 
 bindZoneDirectory: /var/lib/bind/
+bind_slave_directory: /var/cache/bind/slaves

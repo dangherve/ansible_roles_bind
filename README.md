@@ -20,6 +20,18 @@ dns_dynamic_zones:
   primary first. Once the file exists, the role leaves it and its journal alone.
   BIND manages the live records and serial.
 
+## Secondary storage
+
+The role creates `bind_slave_directory` (default `/var/cache/bind/slaves`) on
+secondaries with owner `bind:bind` and mode `0750`. Debian's BIND AppArmor
+profile permits writes under `/var/cache/bind`. If you choose another path,
+check that BIND can write there.
+
+Upgrade one secondary at a time while the primary is reachable. The role
+leaves the old `/etc/bind/slaves` directory alone. After the full `bind` run,
+verify the transferred files in the new directory and compare SOA serials
+with the primary before taking another server offline.
+
 ## Upgrade an existing primary
 
 Older versions also accepted dynamic updates to zones in `dns_zones`. Back up
