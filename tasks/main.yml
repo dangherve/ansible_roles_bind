@@ -10,6 +10,21 @@
     dynamic_names: "{{ dns_dynamic_zones | map('lower') | map('regex_replace', '[.]$', '') | list }}"
   tags: [bind, bind-zones]
 
+- name: Require a dedicated update key for dynamic zones
+  ansible.builtin.assert:
+    that:
+      - bind_update_key_name is match('^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*[.]?$')
+      - bind_update_key_name | lower | regex_replace('[.]$', '') != 'rndc-key'
+      - bind_update_key_algorithm in ['hmac-sha256', 'hmac-sha384', 'hmac-sha512']
+      - bind_update_key_secret is string
+      - bind_update_key_secret is match('^[A-Za-z0-9+/]+={0,2}$')
+      - bind_update_key_secret | length % 4 == 0
+    fail_msg: >-
+      Set vault_bind_update_key_secret to a fresh base64 TSIG secret in Ansible
+      Vault and use a dedicated update key name and a supported HMAC algorithm.
+  when: dns_type == "master" and dns_dynamic_zones | length > 0
+  tags: [bind]
+
 - name: Install BIND
   ansible.builtin.include_tasks:
     file: "setup-{{ ansible_os_family }}.yml"
@@ -33,6 +48,20 @@
     group: bind
     mode: "0750"
   when: dns_type == "slave"
+  tags: [bind]
+
+- name: Install the dedicated TSIG key for dynamic updates
+  ansible.builtin.template:
+    src: dns-update.key.j2
+    dest: /etc/bind/dns-update.key
+    owner: root
+    group: bind
+    mode: "0640"
+    validate: "named-checkconf %s"
+  no_log: true
+  diff: false
+  notify: Reload BIND
+  when: dns_type == "master" and dns_dynamic_zones | length > 0
   tags: [bind]
 
 - name: Configure BIND
@@ -66,25 +95,6 @@
       loop: "{{ bind_fragments[dns_type] + ['named.conf'] }}"
       notify: Reload BIND
 
-- name: Extract RNDC key
-  ansible.builtin.shell: "grep secret /etc/bind/rndc.key |grep -o '\"[^\"]*\"' | tr -d '\"'"
-  register: dns_secret_cmd
-  changed_when: false
-  no_log: true
-  tags: [bind]
-
-- name: Generate nsupdate.conf
-  ansible.builtin.template:
-    src: nsupdate.conf.j2
-    dest: /etc/bind/nsupdate.conf
-    owner: root
-    group: root
-    backup: true
-    mode: "0600"
-  no_log: true
-  diff: false
-  tags: [bind]
-
 - name: Validate BIND configuration and load primary zones before service changes
   ansible.builtin.command: named-checkconf -z /etc/bind/named.conf
   register: bind_config_check
@@ -101,6 +111,18 @@
 - name: Apply validated changes before querying BIND
   ansible.builtin.meta: flush_handlers
   tags: [bind, bind-zones]
+
+- name: Install RFC 2136 client credentials after applying the server configuration
+  ansible.builtin.template:
+    src: nsupdate.conf.j2
+    dest: /etc/bind/nsupdate.conf
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  when: dns_type == "master" and dns_dynamic_zones | length > 0
+  tags: [bind]
 
 - name: SOA check
   ansible.builtin.shell: nslookup -type=soa {{ item | quote }} 127.0.0.1 | grep serial | grep -o '[0-9]*'

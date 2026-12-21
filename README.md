@@ -20,6 +20,44 @@ dns_dynamic_zones:
   primary first. Once the file exists, the role leaves it and its journal alone.
   BIND manages the live records and serial.
 
+## Configure dynamic DNS updates
+
+Only a primary with entries in `dns_dynamic_zones` needs an update secret.
+The full role checks this before changing the host. On the Ansible controller,
+generate a new secret once and encrypt it with your inventory's Vault password.
+
+```sh
+openssl rand -base64 32 | tr -d '\n' |
+  ansible-vault encrypt_string --ask-vault-pass --stdin-name vault_bind_update_key_secret
+```
+
+Save the encrypted YAML output in the primary's `host_vars`. Use your usual
+Vault password source or add `--ask-vault-pass` when running the playbook.
+The default key name is `dns-update` and the algorithm is `hmac-sha256`.
+Override `bind_update_key_name` and `bind_update_key_algorithm` if needed.
+The role also supports `hmac-sha384` and `hmac-sha512`.
+
+The role installs the TSIG key in `/etc/bind/dns-update.key` (root:bind, 0640).
+After applying the configuration it writes `/etc/bind/nsupdate.conf`
+(root:root, 0600) for local RFC 2136 clients such as Certbot. The key grants
+update access to **all** zones in `dns_dynamic_zones`. Keep it private.
+
+### Migrate existing clients
+
+1. Identify clients that used the RNDC secret. Plan to switch them during
+   the full `bind` run. The old `dns_rnd_key_name` setting no longer grants
+   update access. Leave BIND's `/etc/bind/rndc.key` in place for administration.
+2. Run the full role with the Vault variable above. Clients using the local
+   `nsupdate.conf` can keep that path. Update other clients with the new
+   key name, algorithm and secret through a secure channel.
+3. Verify an update on a dynamic zone and check `rndc status`. Review legacy
+   credential files and backups, especially on secondaries and static-only
+   primaries where the role leaves existing files alone. If the RNDC secret
+   was shared, rotate it separately after migrating administrative clients.
+
+To rotate the update key, replace the encrypted secret and repeat the full
+`bind` run. A `bind-zones` run only updates zone files.
+
 ## Secondary storage
 
 The role creates `bind_slave_directory` (default `/var/cache/bind/slaves`) on
