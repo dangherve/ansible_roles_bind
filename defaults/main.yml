@@ -6,10 +6,6 @@ dns_zones: []
 dns_dynamic_zones: []
 dns_nq_ips: []
 
-# Retire only these named zones during a full bind run.
-dns_dynamic_zones_to_remove: []
-bind_zone_archive_directory: /var/backups/ansible-bind
-
 bindZoneDirectory: /var/lib/bind/
 bind_slave_directory: /var/cache/bind/slaves
 

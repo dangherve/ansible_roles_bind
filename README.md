@@ -18,8 +18,8 @@ dns_dynamic_zones:
   updates to these zones.
 - **Dynamic zones** in `dns_dynamic_zones` accept signed updates. For a new
   zone, supply an initial `files/zones/db.<zone>` or provision its file on the
-  primary first. Once the file exists, the role leaves it and its journal alone.
-  BIND manages the live records and serial.
+  primary first. Once the file exists, normal runs leave it and its journal
+  alone. BIND manages the live records and serial.
 
 ## Keep a static name and a dynamic name side by side
 
@@ -67,43 +67,42 @@ delegation cannot override the child's answer. Each independently updated
 sibling needs its own delegation. For many hosts, consider one shared dynamic
 zone such as `dyn.example.com` if names like `titi.dyn.example.com` work for you.
 
-## Remove a dynamic zone
+## Reset one dynamic zone to its Git file
 
-To retire `titi.example.com`, stop clients updating it and remove the
-delegation from the parent file in Git, including any DS record. Increment
-the parent's SOA serial. If you need the name to keep resolving, put its
-replacement records in the parent and account for cached delegations.
+Use this only when you intend to **discard all live changes in one zone**.
+Keep the zone in `dns_dynamic_zones` and keep its parent delegation in place.
+The reset restores all records from the currently checked-out
+`files/zones/db.<zone>`, including records deleted by live updates. Any
+records added since that file was installed disappear from the live zone.
 
-In the **same deployment**, move the zone from `dns_dynamic_zones` to
-`dns_dynamic_zones_to_remove` on the primary and secondaries. Use its exact
-original spelling. Keep all other zones in their existing lists.
-
-```yaml
-dns_zones:
-  - example.com
-dns_dynamic_zones: []
-dns_dynamic_zones_to_remove:
-  - titi.example.com
-```
-
-Preview and apply the full role using your inventory and Vault settings.
+For example, the following restores `titi.example.com` to `2.2.2.2` with the
+example seed. Replace `primary` with the inventory name of your primary.
+Pause update clients for this zone so they cannot immediately recreate records.
+Preview the reset first.
 
 ```sh
-ansible-playbook bind.yml -l bind -t bind --check
-ansible-playbook bind.yml -l bind -t bind
+ansible-playbook bind.yml -l primary -t bind-reset-zone -e bind_reset_zone=titi.example.com --check
 ```
 
-The role checks the loaded zone and its file path with `rndc -r zonestatus`.
-After reload, BIND must confirm the zone is absent before the role moves
-its file and any journal into a unique private directory under
-`bind_zone_archive_directory` (default `/var/backups/ansible-bind`) on each
-server. The task output shows the archive path. Keep the primary file and
-journal together for recovery. The Git seed remains unchanged.
+To apply the reset, run the same command without `--check`.
 
-The removal list defaults to `[]`. Omitting a zone from the active lists
-alone removes its configuration and leaves the files in place. Already
-unloaded zones are skipped. Neither `--check` nor `-t bind-zones` moves files.
-Clear the removal list after verifying the change on every server.
+```sh
+ansible-playbook bind.yml -l primary -t bind-reset-zone -e bind_reset_zone=titi.example.com
+```
+
+The tag and exact zone name are both required. Normal `bind` and `bind-zones`
+runs never trigger a reset. The role validates the Git file and compares it
+with the live file plus journal. Matching records cause no change. Otherwise
+BIND keeps answering queries while `rndc freeze` pauses updates and flushes
+the journal. The role checks for a concurrent update, asks BIND to clean the
+journal and backs up the flushed file before installing the Git records.
+It advances the live SOA serial for secondaries, resumes updates with
+`rndc thaw` and checks the loaded serial. The Git file stays unchanged.
+
+The reset requires an active, unsigned dynamic primary, working local RNDC
+and a self-contained Git file. After the reset,
+verify the records and SOA on each authoritative server before resuming
+clients. The task prints the local backup path for recovery.
 
 ## Configure dynamic DNS updates
 
