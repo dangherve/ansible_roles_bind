@@ -35,7 +35,7 @@
       and recover the active file before seeding from Git.
       {% else %}
       This zone is in dns_zones. If it accepts live updates, move it to
-      dns_dynamic_zones and use bind_dynamic_records for Git-managed values.
+      dns_dynamic_zones. Add it to bind_dynamic_zone_files for ongoing Git file edits.
       Otherwise reconcile BIND's live records with Git before converting to static.
       {% endif %}
       Do not delete the journal by hand.

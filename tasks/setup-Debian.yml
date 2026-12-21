@@ -6,9 +6,3 @@
       - bind9-dnsutils
     state: present
     policy_rc_d: 101
-
-- name: Install the Python DNS library for signed record updates
-  ansible.builtin.apt:
-    name: python3-dnspython
-    state: present
-  when: dns_type == "master" and bind_dynamic_records | length > 0

@@ -20,51 +20,41 @@ dns_dynamic_zones:
   primary first. Once the file exists, the role leaves it and its journal alone.
   BIND manages the live records and serial.
 
-## Manage selected records in Git alongside live updates
+## Edit a dynamic zone as a BIND file in Git
 
-If a zone receives updates from other clients, list it **only** in
-`dns_dynamic_zones`. Keep the same zone lists on the primary and secondaries.
-Commit selected A, AAAA or TXT values to your inventory under
-`bind_dynamic_records`. Ansible sends signed updates to the local primary.
-It never copies a Git zone file over an existing dynamic zone.
+Keep editing `files/zones/db.<zone>` in standard BIND syntax. For a zone that
+also accepts live DNS updates, remove its name from `dns_zones` and enable
+file deployments for that dynamic zone. Keep other zone entries unchanged.
 
 ```yaml
 dns_dynamic_zones:
-  - example.com
-bind_dynamic_records:
-  example.com:
-    - { name: www, type: A, value: "192.0.2.10" }
-    - { name: www, type: AAAA, value: "2001:db8::10" }
-    - { name: "@", type: TXT, value: "managed from Git" }
+  - dyn.example.com
+bind_dynamic_zone_files:
+  - dyn.example.com
 ```
 
-Use relative names or `@` for the zone apex. Each entry manages one value.
-Other values at the same name and type survive. Omitting an entry leaves
-that value alone. To replace an address, add the new value and mark only
-the old one absent in the same run.
+1. On the primary, use `rndc zonestatus dyn.example.com` to verify the active
+   path. Back up the base file and its journal. If the base file is missing,
+   recover it before deploying. Do not delete the journal.
+2. Start with the last deployed Git file. Configure the update key below and
+   run the full `bind` tag. The first run checks the Git records against the
+   file plus journal and saves a root-only copy in
+   `/var/lib/ansible-bind/db.<zone>`. Extra live records are allowed.
+   If Git contains values missing from BIND, reconcile the file first.
+3. Edit the zone file in Git as usual. Preview edits with `--check -t bind-zones`
+   and deploy with `-t bind-zones`. You do not need to define records in YAML.
 
-```yaml
-bind_dynamic_records:
-  example.com:
-    - { name: www, type: A, value: "192.0.2.10", state: absent }
-    - { name: www, type: A, value: "192.0.2.11" }
-```
+The role uses `named-checkzone` to compare the last accepted file, the edited
+file and BIND's current data. It sends changes to the local primary with
+`nsupdate` using the installed TSIG key. The live database and journal stay
+under BIND's control. The serial is maintained by BIND. Changes to the Git
+serial alone have no effect on the live serial.
 
-Existing record sets keep their TTL. New sets use 300 seconds. BIND maintains
-the SOA serial. If a client changes the values in a record set being modified
-between the read and the write, BIND rejects that zone's entire transaction.
-Review concurrent changes before retrying.
-
-For an existing zone with a journal, check `rndc zonestatus example.com` on
-the primary. Confirm the active file matches the existing
-`/var/lib/bind/db.example.com` (or the path under `bindZoneDirectory`).
-If the base file is missing or the path differs, recover the live zone first.
-Keep the journal. Back up the zone and journal before migration.
-
-Configure the Vault secret below. Run the full `bind` tag first to install
-`python3-dnspython` on the primary and configure updates. Subsequent
-`bind-zones` runs also apply these values and need access to the Vault secret.
-Use `--check -t bind-zones` on a configured host to preview changes.
+If both Git and a live client changed the same name and record type, deployment
+stops. Compare the values, reconcile the Git file with the live values and run
+again. A concurrent serial change also blocks the update. The saved file only
+advances after a successful deployment. Use self-contained zone files. Manage
+SOA settings and DNSSEC-generated records separately.
 
 ## Configure dynamic DNS updates
 
@@ -130,7 +120,7 @@ resulting zone with Git, including records added through DNS updates. Increment 
 serial and deploy the static configuration during the same maintenance window.
 If you cancel the conversion, use `rndc thaw <zone>` to resume updates.
 
-The role stops before writing zone files if a file it would install has an
+The role stops before copying zone files if a file it would install has an
 existing journal. Recover and reconcile the zone through BIND. Never delete a
 `.jnl` file manually.
 
