@@ -1,21 +1,7 @@
 ---
-- name: reload bind
-  action: service name=bind9 state=reloaded enabled=yes
-
-- name: restart bind
-  action: service name=bind9 state=restarted enabled=yes
-
-- name: check bind configuration
-  shell: "named-checkconf /etc/bind/named.conf"
-  register: result
-  changed_when: "result.rc != 0"
-
-
-- name: check bind zone
-  shell: "named-checkzone {{ item }} {{ bindZoneDirectory }}db.{{ item }}"
-  register: result
-  changed_when: "result.rc != 0"
-  with_items: "{{ dns_zones }}"
-
-- name: rndc reload
-  shell: "rndc reload"
+- name: Reload BIND
+  ansible.builtin.service:
+    name: bind9
+    state: reloaded
+  # A failed or skipped validation must also block --force-handlers.
+  when: bind_config_check.rc | default(1) == 0

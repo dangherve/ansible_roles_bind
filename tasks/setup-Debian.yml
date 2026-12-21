@@ -1,2 +1,8 @@
-- name: install required package
-  apt: "name=bind9 state=present"
+---
+- name: Install BIND and DNS tools without starting an unvalidated configuration
+  ansible.builtin.apt:
+    name:
+      - bind9
+      - bind9-dnsutils
+    state: present
+    policy_rc_d: 101

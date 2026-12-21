@@ -1,15 +1,12 @@
 // WARNING: this file is managed by ansible (role bind: templates/named.conf.j2)
 
-include "/etc/bind/named.conf.options";
-{% if dns_type == "master" %}
-include "/etc/bind/named.conf.local";
-include "/etc/bind/named.conf.dynamic";
+{% for fragment in bind_fragments[dns_type] %}
+{% if bind_inline_fragments | default(false) %}
+{% include fragment ~ ".j2" %}
+{% else %}
+include "/etc/bind/{{ fragment }}";
 {% endif %}
-{% if dns_type == "slave" %}
-include "/etc/bind/named.conf.slaves";
-{% endif %}
-
-{% if default_zone is defined %}
+{% endfor %}
+{% if config_file_status.stat.exists %}
 include "/etc/bind/named.conf.default-zones";
 {% endif %}
-

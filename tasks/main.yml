@@ -1,129 +1,106 @@
+---
+- name: Check BIND role and zone ownership
+  ansible.builtin.assert:
+    that:
+      - dns_type in ['master', 'slave']
+      - static_names | intersect(dynamic_names) | length == 0
+    fail_msg: Set dns_type to master or slave and put each zone in only one zone list.
+  vars:
+    static_names: "{{ dns_zones | map('lower') | map('regex_replace', '[.]$', '') | list }}"
+    dynamic_names: "{{ dns_dynamic_zones | map('lower') | map('regex_replace', '[.]$', '') | list }}"
+  tags: [bind, bind-zones]
 
+- name: Install BIND
+  ansible.builtin.include_tasks:
+    file: "setup-{{ ansible_os_family }}.yml"
+    apply:
+      tags: [bind]
+  tags: [bind]
 
-- include_tasks: "setup-{{ ansible_os_family }}.yml"
-
-- name: Check if config file exists
-  ansible.builtin.stat:
-    path: /etc/bind/named.conf.default-zones
-  register: config_file_status
-
-- name: Set variable if config file exists
-  ansible.builtin.set_fact:
-    default_zone: true
-  when: config_file_status.stat.exists
-
-- name: Install named.conf and named.conf.options
-  template:
-    src: "{{ item }}.j2"
-    dest: "/etc/bind/{{ item }}"
-    owner: root
-    group: root
-    backup: yes
-    mode: "0644"
-  notify:
-   - check bind configuration
-   - reload bind
-  tags:
-    - bind
-  with_items:
-    - named.conf
-    - named.conf.options
-
-- name: Install named.conf.local and named.conf.dynamic
-  template:
-    src: "{{ item }}.j2"
-    dest: "/etc/bind/{{ item }}"
-    owner: root
-    group: root
-    backup: yes
-    mode: "0644"
-  notify:
-   - check bind configuration
-   - reload bind
-  when: dns_type == "master"
-  with_items:
-    - named.conf.local
-    - named.conf.dynamic
-  tags:
-    - bind
-
-- name: Install named.conf.slaves
-  template:
-    src: named.conf.slaves.j2
-    dest: /etc/bind/named.conf.slaves
-    owner: root
-    group: root
-    backup: yes
-    mode: "0644"
-  notify:
-   - check bind configuration
-   - reload bind
-  when: dns_type == "slave"
-  tags:
-    - bind
-
-- name: create zone directory
-  file:
-    path: /etc/bind/zones
-    state: directory
-    mode: '0755'
-
-- name: Install zone files
-  copy:
-    src: "zones/db.{{ item }}"
-    dest: "{{ bindZoneDirectory }}db.{{ item }}"
-    mode: "0644"
-    backup: yes
-  with_items: "{{ dns_zones }}"
-  register: result
-  notify:
-    - check bind zone
-    - restart bind
+- name: Manage primary zone files
+  ansible.builtin.include_tasks:
+    file: zones.yml
+    apply:
+      tags: [bind, bind-zones]
   when: dns_type == "master"
   tags: [bind, bind-zones]
 
-- name: remove dynamic file
-  file:
-    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
-    state: absent
-  with_items: "{{ dns_zones }}"
-  when: result.changed is true
-  tags: [bind, bind-zones]
+- name: Configure BIND
+  tags: [bind]
+  vars:
+    bind_fragments:
+      master: [named.conf.options, named.conf.local, named.conf.dynamic]
+      slave: [named.conf.options, named.conf.slaves]
+  block:
+    - name: Check if default zones are installed
+      ansible.builtin.stat:
+        path: /etc/bind/named.conf.default-zones
+      register: config_file_status
 
-- name: extract rndc key
-  shell: "grep secret /etc/bind/rndc.key |grep -o '\"[^\"]*\"' | tr -d '\"'"
+    - name: Validate rendered configuration before replacing any configuration file
+      ansible.builtin.command:
+        cmd: named-checkconf -z /dev/stdin
+        stdin: "{{ lookup('ansible.builtin.template', 'named.conf.j2') }}"
+      vars:
+        bind_inline_fragments: true
+      changed_when: false
+
+    - name: Install BIND configuration
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/bind/{{ item }}"
+        owner: root
+        group: root
+        backup: true
+        mode: "0644"
+      loop: "{{ bind_fragments[dns_type] + ['named.conf'] }}"
+      notify: Reload BIND
+
+- name: Extract RNDC key
+  ansible.builtin.shell: "grep secret /etc/bind/rndc.key |grep -o '\"[^\"]*\"' | tr -d '\"'"
   register: dns_secret_cmd
+  changed_when: false
+  no_log: true
+  tags: [bind]
 
-- name: generate nsupdate.conf
-  template:
+- name: Generate nsupdate.conf
+  ansible.builtin.template:
     src: nsupdate.conf.j2
     dest: /etc/bind/nsupdate.conf
     owner: root
     group: root
-    backup: yes
+    backup: true
     mode: "0600"
-  notify:
-   - check bind configuration
-   - reload bind
-  tags:
-    - bind
+  no_log: true
+  diff: false
+  tags: [bind]
 
-- name: "Start and enable bind service"
-  service : name=bind9 state=started enabled=yes
-  tags:
-    - bind
+- name: Validate BIND configuration and load primary zones before service changes
+  ansible.builtin.command: named-checkconf -z /etc/bind/named.conf
+  register: bind_config_check
+  changed_when: false
+  tags: [bind, bind-zones]
 
-- meta: flush_handlers
+- name: Start and enable BIND
+  ansible.builtin.service:
+    name: bind9
+    state: started
+    enabled: true
+  tags: [bind]
+
+- name: Apply validated changes before querying BIND
+  ansible.builtin.meta: flush_handlers
+  tags: [bind, bind-zones]
 
 - name: SOA check
-  shell: nslookup -type=soa {{ item }} 127.0.0.1 |grep serial |grep -o [0-9]*
+  ansible.builtin.shell: nslookup -type=soa {{ item | quote }} 127.0.0.1 | grep serial | grep -o '[0-9]*'
   register: soa_result
-  with_items: "{{ dns_zones }}"
-
-
-- debug:
-    msg: "{{ item }} {{ soa_result.results[index].stdout }}"
+  changed_when: false
   loop: "{{ dns_zones }}"
-  loop_control:
-    index_var: index
 
+- name: Display SOA serials
+  ansible.builtin.debug:
+    msg: "{{ item.item }} {{ item.stdout }}"
+  loop: "{{ soa_result.results }}"
+  loop_control:
+    label: "{{ item.item }}"

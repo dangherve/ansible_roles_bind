@@ -1,0 +1,61 @@
+---
+- name: Ensure the primary zone directory is writable by BIND
+  ansible.builtin.file:
+    path: "{{ bindZoneDirectory }}"
+    state: directory
+    owner: root
+    group: bind
+    mode: "0775"
+
+- name: Check which dynamic zones already exist
+  ansible.builtin.stat:
+    path: "{{ bindZoneDirectory }}db.{{ item }}"
+    get_checksum: false
+  loop: "{{ dns_dynamic_zones }}"
+  register: bind_dynamic_files
+
+- name: Identify dynamic zones that need an initial file
+  ansible.builtin.set_fact:
+    bind_new_dynamic_zones: >-
+      {{ bind_dynamic_files.results | rejectattr('stat.exists') | map(attribute='item') | list }}
+
+- name: Check for journals before writing any zone file
+  ansible.builtin.stat:
+    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
+    get_checksum: false
+  loop: "{{ dns_zones + bind_new_dynamic_zones }}"
+  register: bind_zone_journals
+
+- name: Protect pending DNS updates
+  ansible.builtin.assert:
+    that: not item.stat.exists
+    fail_msg: >-
+      {{ item.item }} has a journal. Recover the live zone with BIND and
+      reconcile its records before installing a zone file from Git.
+  loop: "{{ bind_zone_journals.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Install validated static zone files
+  ansible.builtin.copy:
+    src: "zones/db.{{ item }}"
+    dest: "{{ bindZoneDirectory }}db.{{ item }}"
+    owner: root
+    group: bind
+    mode: "0644"
+    backup: true
+    validate: "named-checkzone {{ item }} %s"
+  loop: "{{ dns_zones }}"
+  notify: Reload BIND
+
+- name: Initialize missing dynamic zones only
+  ansible.builtin.copy:
+    src: "zones/db.{{ item }}"
+    dest: "{{ bindZoneDirectory }}db.{{ item }}"
+    owner: bind
+    group: bind
+    mode: "0640"
+    force: false
+    validate: "named-checkzone {{ item }} %s"
+  loop: "{{ bind_new_dynamic_zones }}"
+  notify: Reload BIND
