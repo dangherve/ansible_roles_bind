@@ -34,12 +34,26 @@
       The dynamic zone's base file is missing. Check rndc zonestatus {{ item }}
       and recover the active file before seeding from Git.
       {% else %}
-      This zone is in dns_zones. If it accepts live updates, move it to
-      dns_dynamic_zones. Add it to bind_dynamic_zone_files for ongoing Git file edits.
-      Otherwise reconcile BIND's live records with Git before converting to static.
+      This zone is in dns_zones. To keep it dynamic, move it to dns_dynamic_zones.
+      To convert it to static, reconcile BIND's live records with Git first,
+      including any records moving to delegated child zones. See the README
+      section on upgrading an existing primary.
       {% endif %}
       Do not delete the journal by hand.
   loop: "{{ bind_zone_journals.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+# A missing or invalid child seed must stop the run before its parent changes.
+- name: Initialize missing dynamic zones only
+  ansible.builtin.copy:
+    src: "zones/db.{{ item }}"
+    dest: "{{ bindZoneDirectory }}db.{{ item }}"
+    owner: bind
+    group: bind
+    mode: "0640"
+    force: false
+    validate: "named-checkzone {{ item }} %s"
+  loop: "{{ bind_new_dynamic_zones }}"
+  notify: Reload BIND
 
 - name: Install validated static zone files
   ansible.builtin.copy:
@@ -51,16 +65,4 @@
     backup: true
     validate: "named-checkzone {{ item }} %s"
   loop: "{{ dns_zones }}"
-  notify: Reload BIND
-
-- name: Initialize missing dynamic zones only
-  ansible.builtin.copy:
-    src: "zones/db.{{ item }}"
-    dest: "{{ bindZoneDirectory }}db.{{ item }}"
-    owner: bind
-    group: bind
-    mode: "0640"
-    force: false
-    validate: "named-checkzone {{ item }} %s"
-  loop: "{{ bind_new_dynamic_zones }}"
   notify: Reload BIND

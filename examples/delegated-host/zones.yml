@@ -1,0 +1,6 @@
+---
+# Merge these lists into the inventory shared by the primary and secondary.
+dns_zones:
+  - example.com
+dns_dynamic_zones:
+  - titi.example.com
