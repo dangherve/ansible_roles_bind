@@ -2,6 +2,9 @@
 
 {% if dns_dynamic_zones %}
 include "/etc/bind/dns-update.key";
+{% if bind_allow_legacy_rndc_updates | bool %}
+include "/etc/bind/rndc.key";
+{% endif %}
 {% endif %}
 
 {% for zone in dns_dynamic_zones %}
@@ -13,6 +16,11 @@ zone "{{ zone }}" {
     also-notify { "slaves"; };
     allow-query { any; };
     allow-transfer { "slaves"; };
-    allow-update { key "{{ bind_update_key_name }}"; };
+    allow-update {
+        key "{{ bind_update_key_name }}";
+{% if bind_allow_legacy_rndc_updates | bool and zone in bind_shared_zones %}
+        key "rndc-key";
+{% endif %}
+    };
 };
 {% endfor %}

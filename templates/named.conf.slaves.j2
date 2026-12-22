@@ -1,6 +1,6 @@
 // WARNING: this file is managed by ansible (role bind: templates/named.conf.slaves.j2)
 
-{% for zone in dns_zones + dns_dynamic_zones %}
+{% for zone in bind_static_zones + dns_dynamic_zones %}
 zone "{{ zone }}" {
     type slave;
     masters { "masters-dns"; };

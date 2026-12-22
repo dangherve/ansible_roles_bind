@@ -1,0 +1,54 @@
+---
+# ansible-playbook -i localhost, tests/shared-zone.yml
+# This exercises the same three-way comparison as the role without contacting a DNS server.
+- name: Check Git and live record changes
+  hosts: localhost
+  gather_facts: false
+  vars:
+    shared_zone: example.com
+    soa: "example.com. 300 IN SOA ns.example.com. hostmaster.example.com. 10 3600 900 604800 300"
+    original: "www.example.com. 300 IN A 192.0.2.1"
+    edited: "www.example.com. 300 IN A 192.0.2.2"
+    other: 'live.example.com. 300 IN TXT "two  spaces"'
+    drift: "www.example.com. 300 IN A 192.0.2.3"
+    old_lines: "{{ [soa, original] }}"
+    git_lines: "{{ [soa, edited] }}"
+    live_lines: "{{ [soa, original, other] }}"
+    plan: "{{ lookup('ansible.builtin.template', '../templates/shared-update.json.j2') | from_json }}"
+  tasks:
+    - name: Change a Git record without modifying live-only values
+      ansible.builtin.assert:
+        that:
+          - plan.conflicts == []
+          - plan.changes == ['update delete www.example.com. IN A', 'update add www.example.com. 300 IN A 192.0.2.2']
+          - other in plan.candidate and edited in plan.candidate
+          - plan.soa == soa.split(None, 4)[4]
+
+    - name: Detect conflicting edits to the same name and type
+      ansible.builtin.assert:
+        that:
+          - plan.conflicts == ['www.example.com. A']
+          - plan.changes == []
+      vars:
+        live_lines: "{{ [soa, drift, other] }}"
+
+    - name: Preserve live changes to a different record type at the same name
+      ansible.builtin.assert:
+        that:
+          - plan.conflicts == []
+          - plan.changes == ['update delete www.example.com. IN A']
+          - ipv6 in plan.candidate
+      vars:
+        ipv6: "www.example.com. 300 IN AAAA 2001:db8::1"
+        git_lines: "{{ [soa] }}"
+        live_lines: "{{ [soa, original, ipv6] }}"
+
+    - name: Ignore a Git serial bump and an edit already applied to the live data
+      ansible.builtin.assert:
+        that:
+          - plan.conflicts == []
+          - plan.changes == []
+          - other in plan.candidate
+      vars:
+        git_lines: "{{ [soa | replace(' 10 ', ' 11 '), edited] }}"
+        live_lines: "{{ [soa, edited, other] }}"

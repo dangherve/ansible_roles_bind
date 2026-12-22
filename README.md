@@ -1,25 +1,65 @@
 # BIND
 
-## Choose who manages each primary zone
+## Choose who manages each zone
 
-Set `dns_type` to `master` or `slave`. Use the same zone lists on both servers.
-A zone can appear in only one list. For zone transfers, set `dns_slaves_ips`
-on the primary and `dns_masters_ips` on the secondary.
+Set `dns_type` to `master` or `slave`. Use the same zone lists on the primary
+and secondaries. For transfers, set `dns_slaves_ips` on the primary and
+`dns_masters_ips` on each secondary.
+
+| Inventory | Git file | Signed DNS updates |
+| --- | --- | --- |
+| `dns_zones` only | Validate and deploy the whole file | Refused |
+| `dns_dynamic_zones` only | Initialize a missing primary file once | Allowed |
+| Same name in both lists | Initialize once, then apply Git edits to individual record sets | Allowed |
+
+A new primary needs an initial file with SOA and NS records. BIND creates
+the journal when updates arrive. A secondary obtains its copy by transfer.
+
+## Edit Git records and accept live updates in one zone
+
+For example, this serves `example.com` once and lets Git and an update
+client change different records within that same zone. No delegation is
+needed. Use identical spelling in both lists, retaining your other entries.
 
 ```yaml
 dns_zones:
   - example.com
 dns_dynamic_zones:
-  - titi.example.com
+  - example.com
 ```
 
-- **Static zones** in `dns_zones` are managed in Git. The role validates each
-  changed file with `named-checkzone` before replacing it. BIND refuses dynamic
-  updates to these zones.
-- **Dynamic zones** in `dns_dynamic_zones` accept signed updates. For a new
-  zone, supply an initial `files/zones/db.<zone>` or provision its file on the
-  primary first. Once the file exists, normal runs leave it and its journal
-  alone. BIND manages the live records and serial.
+1. For an existing primary, back up the live file and journal and start
+   with the **last deployed Git file** in `files/zones/db.example.com`.
+   If you already made new edits, save them for step 3. Leave `bindReset`
+   false. Check the [client key settings](#configure-dynamic-dns-updates).
+2. Run `ansible-playbook bind.yml -l bind -t bind` on the primary and
+   secondaries. On first adoption the role records the current Git file
+   as the comparison baseline. **It preserves the existing live data and
+   sends no record updates on that first run.** The primary keeps a private
+   baseline under `bind_git_state_directory` (default
+   `/var/lib/ansible-bind/shared`). Preserve it across upgrades.
+3. Edit the Git file. Preview the changes and then deploy.
+
+```sh
+ansible-playbook bind.yml -l bind -t bind-zones --check
+ansible-playbook bind.yml -l bind -t bind-zones
+```
+
+The role compares the previous Git records, edited Git records and BIND's
+current file plus journal. A record set means one name and type, including
+its TTL and all values. For example, changing `www A` in Git preserves a
+live `www AAAA` and a live `_acme-challenge TXT`. If both sides changed
+`www A` to different values, the role names the conflict and sends no
+updates for that zone. To accept the live value, put it in Git and rerun.
+You can then make a new edit. A change already present on both sides is safe.
+
+The role checks the merged records with `named-checkzone` and sends one
+signed `nsupdate` transaction per changed zone. An SOA prerequisite rejects
+the transaction if another writer changed the zone during deployment.
+The role verifies the result before advancing the baseline. BIND maintains
+the serial. Git serial edits alone have no live effect. Use self-contained
+zone files, keep each update within one DNS message and manage SOA settings
+and DNSSEC-generated records separately.
 
 ## Keep a static name and a dynamic name side by side
 
@@ -90,9 +130,12 @@ To apply the reset, run the same command without `--check`.
 ansible-playbook bind.yml -l primary -t bind-reset-zone -e bind_reset_zone=titi.example.com
 ```
 
-The tag and exact zone name are both required. Normal `bind` and `bind-zones`
-runs never trigger a reset. The role validates the Git file and compares it
-with the live file plus journal. Matching records cause no change. Otherwise
+Use an exact dynamic zone name. The `bind-reset-zone` tag runs only the
+reset. For compatibility, `-e bindReset=true` also requests a reset during
+a normal run and requires `-e bind_reset_zone=<name>`. Leave the flag false
+in inventory. For a shared zone the reset also updates the Git baseline.
+The role validates the Git file and compares it with the live file plus
+journal. Matching records cause no change. Otherwise
 BIND keeps answering queries while `rndc freeze` pauses updates and flushes
 the journal. The role checks for a concurrent update, asks BIND to clean the
 journal and backs up the flushed file before installing the Git records.
@@ -100,15 +143,21 @@ It advances the live SOA serial for secondaries, resumes updates with
 `rndc thaw` and checks the loaded serial. The Git file stays unchanged.
 
 The reset requires an active, unsigned dynamic primary, working local RNDC
-and a self-contained Git file. After the reset,
-verify the records and SOA on each authoritative server before resuming
-clients. The task prints the local backup path for recovery.
+and a self-contained Git file. After the reset, verify the records and SOA
+on each authoritative server before resuming clients. The task prints the
+local backup path for recovery.
 
 ## Configure dynamic DNS updates
 
-Only a primary with entries in `dns_dynamic_zones` needs an update secret.
-The full role checks this before changing the host. On the Ansible controller,
-generate a new secret once and encrypt it with your inventory's Vault password.
+On a primary with dynamic or shared zones the full `bind` run reuses
+`/etc/bind/dns-update.key` or generates a dedicated key on first use. The
+role writes the matching credentials to `/etc/bind/nsupdate.conf`. Clients
+that read this file can keep the existing path. Reload clients that cache
+their settings. The role never copies the RNDC administration secret into
+the client file.
+
+To manage the key in inventory instead, generate a secret once and store it
+in Ansible Vault. Supplying a new secret replaces the installed update key.
 
 ```sh
 openssl rand -base64 32 | tr -d '\n' |
@@ -128,16 +177,14 @@ update access to **all** zones in `dns_dynamic_zones`. Keep it private.
 
 ### Migrate existing clients
 
-1. Identify clients that used the RNDC secret. Plan to switch them during
-   the full `bind` run. The old `dns_rnd_key_name` setting no longer grants
-   update access. Leave BIND's `/etc/bind/rndc.key` in place for administration.
-2. Run the full role with the Vault variable above. Clients using the local
-   `nsupdate.conf` can keep that path. Update other clients with the new
-   key name, algorithm and secret through a secure channel.
-3. Verify an update on a dynamic zone and check `rndc status`. Review legacy
-   credential files and backups, especially on secondaries and static-only
-   primaries where the role leaves existing files alone. If the RNDC secret
-   was shared, rotate it separately after migrating administrative clients.
+If a client signs directly with `rndc-key`, set
+`bind_allow_legacy_rndc_updates: true` on the primary during migration.
+This temporarily accepts that existing key **only for zones in both lists**.
+It defaults to false. Never distribute the administration key to new clients.
+Move existing clients to the dedicated key, disable the compatibility setting
+and run the full role again. Rotate the administration key separately if it
+was shared. To check the key name in a local client file without printing
+the secret, use `sudo grep '^dns_rfc2136_name' /etc/bind/nsupdate.conf`.
 
 To rotate the update key, replace the encrypted secret and repeat the full
 `bind` run. A `bind-zones` run uses the installed server configuration.
@@ -157,8 +204,9 @@ with the primary before taking another server offline.
 ## Upgrade an existing primary
 
 Older versions also accepted dynamic updates to zones in `dns_zones`. Back up
-the live zones and journals first. Keep zones that still receive updates in
-`dns_dynamic_zones`, using the existing file names.
+the live zones and journals first. If Git edits and live clients both need
+to update the zone, [list it in both groups](#edit-git-records-and-accept-live-updates-in-one-zone)
+and leave its journal intact. No manual conversion to static is required.
 
 To convert a dynamic parent to static management, schedule a maintenance window.
 

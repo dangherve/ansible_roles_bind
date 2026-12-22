@@ -1,6 +1,6 @@
 // WARNING: this file is managed by ansible (roles/bind/templates/named.conf.local.j2)
 
-{% for zone in dns_zones %}
+{% for zone in bind_static_zones %}
 zone "{{ zone }}" {
     type master;
     file "{{ bindZoneDirectory }}db.{{ zone }}";

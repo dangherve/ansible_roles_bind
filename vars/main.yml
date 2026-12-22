@@ -1,0 +1,4 @@
+---
+# A shared zone has a single dynamic database. Only static zones can be copied over.
+bind_static_zones: "{{ dns_zones | reject('in', dns_dynamic_zones) | list }}"
+bind_shared_zones: "{{ dns_zones | select('in', dns_dynamic_zones) | list }}"

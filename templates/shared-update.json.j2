@@ -1,0 +1,65 @@
+{# named-checkzone -D -s full gives one absolute IN record per line.
+   Compare whole record sets, including TTL. Preserve case and spaces in TXT data. #}
+{% set previous = {} %}
+{% set desired = {} %}
+{% set current = {} %}
+{% for records, lines in [(previous, old_lines), (desired, git_lines), (current, live_lines)] %}
+{% for line in lines %}
+{% set owner, ttl, cls, kind, data = line.split(None, 4) %}
+{% set key = owner | lower ~ ' ' ~ kind %}
+{% set record = ttl ~ ' ' ~ data %}
+{% set _ = records.setdefault(key, []).append(record) %}
+{% endfor %}
+{% endfor %}
+{% set apex = shared_zone.rstrip('.') | lower ~ '.' %}
+{% set conflicts = [] %}
+{% set deletes = [] %}
+{% set adds = [] %}
+{% set merged = current.copy() %}
+{% for key in (previous.keys() | list + desired.keys() | list) | unique | sort %}
+{% set owner, kind = key.split(' ') %}
+{% set old = previous.get(key, []) | sort(case_sensitive=true) %}
+{% set new = desired.get(key, []) | sort(case_sensitive=true) %}
+{% set live = current.get(key, []) | sort(case_sensitive=true) %}
+{% if old != new and live != new %}
+{% if kind == 'SOA' %}
+{# Only the serial (fourth field after adding TTL) belongs to BIND. #}
+{% if old[0].split()[:3] + old[0].split()[4:] != new[0].split()[:3] + new[0].split()[4:] %}
+{% set _ = conflicts.append(key ~ ' (change SOA settings separately)') %}
+{% endif %}
+{% elif live != old or kind in ['DNSKEY', 'RRSIG', 'NSEC', 'NSEC3', 'NSEC3PARAM'] %}
+{% set _ = conflicts.append(key) %}
+{% else %}
+{% set _ = merged.update({key: new}) %}
+{% if owner == apex and kind == 'NS' %}
+{# Never remove the last apex nameserver. Add replacements first. #}
+{% for value in new %}
+{% set _ = adds.append('update add ' ~ owner ~ ' ' ~ value.split(' ', 1)[0] ~ ' IN NS ' ~ value.split(' ', 1)[1]) %}
+{% endfor %}
+{% for value in old %}
+{% if value.split(' ', 1)[1] not in (new | map('regex_replace', '^[0-9]+ ', '') | list) %}
+{% set _ = adds.append('update delete ' ~ owner ~ ' IN NS ' ~ value.split(' ', 1)[1]) %}
+{% endif %}
+{% endfor %}
+{% else %}
+{% if old %}
+{% set _ = deletes.append('update delete ' ~ owner ~ ' IN ' ~ kind) %}
+{% endif %}
+{% for value in new %}
+{% set ttl, data = value.split(' ', 1) %}
+{% set _ = adds.append('update add ' ~ owner ~ ' ' ~ ttl ~ ' IN ' ~ kind ~ ' ' ~ data) %}
+{% endfor %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endfor %}
+{% set candidate = [] %}
+{% for key, values in merged.items() %}
+{% set owner, kind = key.split(' ') %}
+{% for value in values %}
+{% set ttl, data = value.split(' ', 1) %}
+{% set _ = candidate.append(owner ~ ' ' ~ ttl ~ ' IN ' ~ kind ~ ' ' ~ data) %}
+{% endfor %}
+{% endfor %}
+{% set soa = current[apex ~ ' SOA'][0].split(' ', 1)[1] %}
+{{ {'conflicts': conflicts, 'changes': deletes + adds, 'candidate': candidate, 'soa': soa} | to_json }}

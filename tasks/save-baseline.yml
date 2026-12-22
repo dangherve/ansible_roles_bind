@@ -1,0 +1,18 @@
+---
+- name: Create a private directory for accepted Git zone files
+  ansible.builtin.file:
+    path: "{{ bind_git_state_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Save the validated Git records for the next comparison
+  ansible.builtin.copy:
+    content: |
+      {{ baseline_records }}
+    dest: "{{ bind_git_state_directory }}/db.{{ baseline_zone }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "named-checkzone {{ baseline_zone }} %s"

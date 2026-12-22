@@ -24,7 +24,7 @@
   ansible.builtin.stat:
     path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
     get_checksum: false
-  loop: "{{ dns_zones + bind_new_dynamic_zones }}"
+  loop: "{{ bind_static_zones + bind_new_dynamic_zones }}"
   register: bind_zone_journals
 
 - name: Protect pending DNS updates
@@ -35,7 +35,7 @@
       The dynamic zone's base file is missing. Check rndc zonestatus {{ item }}
       and recover the active file before seeding from Git.
       {% else %}
-      This zone is in dns_zones. To keep it dynamic, move it to dns_dynamic_zones.
+      This zone is in dns_zones. For Git edits and live updates, also list it in dns_dynamic_zones.
       To convert it to static, reconcile BIND's live records with Git first,
       including any records moving to delegated child zones. See the README
       section on upgrading an existing primary.
@@ -44,7 +44,7 @@
   loop: "{{ bind_zone_journals.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
 # A missing or invalid child seed must stop the run before its parent changes.
-#IS IT NECESSARY BIND DO IT AUTOMATICALY ?
+# BIND creates the journal, but a new primary needs a file with SOA and NS records.
 - name: Initialize missing dynamic zones only
   ansible.builtin.copy:
     src: "zones/db.{{ item }}"
@@ -66,5 +66,5 @@
     mode: "0644"
     backup: true
     validate: "named-checkzone {{ item }} %s"
-  loop: "{{ dns_zones }}"
+  loop: "{{ bind_static_zones }}"
   notify: Reload BIND
