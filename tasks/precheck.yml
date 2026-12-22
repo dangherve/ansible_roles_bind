@@ -33,34 +33,11 @@
     bind_git_sources: {}
   tags: [bind, bind-zones, bind-reset-zone]
 
-- name: Validate the update key settings before writing files
-  ansible.builtin.assert:
-    that:
-      - bind_update_key_name is match('^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*[.]?$')
-      - bind_update_key_name | lower | regex_replace('[.]$', '') != 'rndc-key'
-      - bind_update_key_algorithm in ['hmac-sha256', 'hmac-sha384', 'hmac-sha512']
-      - bind_update_key_secret is string
-      - not bind_update_key_secret or bind_update_key_secret is match('^[A-Za-z0-9+/]+={0,2}$')
-      - bind_update_key_secret | length % 4 == 0
-    fail_msg: >-
-      Use a dedicated update key name and a supported HMAC algorithm. Supply a
-      base64 TSIG secret in Vault or omit it to use a key stored on the primary.
-  when: dns_type == "master" and dns_dynamic_zones | length > 0
-  tags: [bind]
-
 - name: Install BIND
   ansible.builtin.include_tasks:
     file: "setup-{{ ansible_os_family }}.yml"
     apply:
       tags: [bind]
-  tags: [bind]
-
-- name: Prepare the dedicated update key on the primary
-  ansible.builtin.include_tasks:
-    file: update-key.yml
-    apply:
-      tags: [bind]
-  when: dns_type == "master" and dns_dynamic_zones | length > 0
   tags: [bind]
 
 - name: Validate all primary zone inputs before installing any of them
@@ -86,15 +63,13 @@
   tags: [bind]
 
 # Each proposed database is checked separately, including files that do not
-# exist on the target yet. Render the pending key in memory, never in logs.
+# exist on the target yet.
 - name: Validate proposed BIND configuration before deployment
   ansible.builtin.command:
     cmd: named-checkconf /dev/stdin
     stdin: "{{ lookup('ansible.builtin.template', 'named.conf.j2') }}"
   vars:
     bind_inline_fragments: true
-    bind_inline_key: true
-  no_log: "{{ dns_type == 'master' and dns_dynamic_zones | length > 0 }}"
   changed_when: false
   check_mode: false
   tags: [bind]

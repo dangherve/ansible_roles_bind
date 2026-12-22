@@ -12,9 +12,3 @@ bind_git_state_directory: /var/lib/ansible-bind/shared
 bindReset: false
 # Only for intentional first adoption or recovery using the last deployed Git file.
 bindInitializeBaseline: false
-
-# Without an inventory secret the primary generates and keeps a dedicated key.
-bind_update_key_name: dns-update
-bind_update_key_algorithm: hmac-sha256
-bind_update_key_secret: "{{ vault_bind_update_key_secret | default('') }}"
-bind_allow_legacy_rndc_updates: false

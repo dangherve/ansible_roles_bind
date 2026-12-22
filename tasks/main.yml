@@ -1,5 +1,5 @@
 ---
-# No zone, key or configuration writes until preflight succeeds on every host.
+# No zone or configuration writes until preflight succeeds on every host.
 - name: Validate the entire deployment
   ansible.builtin.import_tasks: precheck.yml
   any_errors_fatal: true
@@ -28,20 +28,6 @@
     group: bind
     mode: "0750"
   when: dns_type == "slave"
-  tags: [bind]
-
-- name: Install the dedicated TSIG key for dynamic updates
-  ansible.builtin.template:
-    src: dns-update.key.j2
-    dest: /etc/bind/dns-update.key
-    owner: root
-    group: bind
-    mode: "0640"
-    validate: "named-checkconf %s"
-  no_log: true
-  diff: false
-  notify: Reload BIND
-  when: dns_type == 'master' and dns_dynamic_zones | length > 0
   tags: [bind]
 
 - name: Configure BIND
@@ -82,18 +68,6 @@
 - name: Apply validated changes before querying BIND
   ansible.builtin.meta: flush_handlers
   tags: [bind, bind-zones]
-
-- name: Install RFC 2136 client credentials after applying the server configuration
-  ansible.builtin.template:
-    src: nsupdate.conf.j2
-    dest: /etc/bind/nsupdate.conf
-    owner: root
-    group: root
-    mode: "0600"
-  no_log: true
-  diff: false
-  when: dns_type == "master" and dns_dynamic_zones | length > 0
-  tags: [bind]
 
 - name: Apply Git edits to zones that also accept live updates
   ansible.builtin.include_tasks:

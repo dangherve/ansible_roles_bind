@@ -7,7 +7,7 @@
   block:
     - name: Send a single signed DNS update conditional on the current SOA
       ansible.builtin.command:
-        argv: [nsupdate, -v, -k, /etc/bind/dns-update.key]
+        argv: [nsupdate, -v, -k, /etc/bind/rndc.key]
         stdin: |
           server 127.0.0.1
           zone {{ shared_zone.rstrip('.') }}.
