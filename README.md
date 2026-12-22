@@ -15,6 +15,38 @@ and secondaries. For transfers, set `dns_slaves_ips` on the primary and
 A new primary needs an initial file with SOA and NS records. BIND creates
 the journal when updates arrive. A secondary obtains its copy by transfer.
 
+## Deploy and check two independent primaries
+
+For two primaries such as `fr` and `ca`, set `dns_type: master` on both.
+Target them in the same play with the default `strategy: linear` and a single
+batch. In these examples the inventory group `bind` contains both servers.
+
+```sh
+ansible-playbook bind.yml -l bind -t bind --check
+ansible-playbook bind.yml -l bind -t bind
+ansible-playbook bind.yml -l bind -t bind-verify
+```
+
+The full run installs any missing BIND packages first. Check mode needs the
+BIND tools already installed. Before the role writes a zone, key or configuration
+file, it validates all proposed zone files, existing dynamic data including
+journals, shared zone edits and the rendered configuration on the selected
+hosts. A `bind-zones` run checks the installed configuration instead. A failure
+during these checks stops the deployment on all selected hosts. A later
+runtime failure can still leave a partial deployment. Correct it and rerun.
+
+Both deployment tags check each local primary's SOA against its zone file
+plus journal, then compare common zones across the selected primaries.
+Run **`bind-verify` alone** for a read-only check. The report shows the SOA
+serials and lists the record names and types that differ, including differences
+in TTL. Independent serials alone are fine. `DIFFERENT` is informational.
+The role leaves each primary's live records in place. A single-host run
+can check only that host.
+
+Send each external DNS update to **both primaries**. An update to
+`127.0.0.1` on `ca` only changes `ca`. With a primary and secondaries, send
+updates to the primary alone and let BIND transfer the zone to the secondaries.
+
 ## Edit Git records and accept live updates in one zone
 
 For example, this serves `example.com` once and lets Git and an update
@@ -28,17 +60,29 @@ dns_dynamic_zones:
   - example.com
 ```
 
-1. For an existing primary, back up the live file and journal and start
-   with the **last deployed Git file** in `files/zones/db.example.com`.
-   If you already made new edits, save them for step 3. Leave `bindReset`
-   false. Check the [client key settings](#configure-dynamic-dns-updates).
-2. Run `ansible-playbook bind.yml -l bind -t bind` on the primary and
-   secondaries. On first adoption the role records the current Git file
-   as the comparison baseline. **It preserves the existing live data and
-   sends no record updates on that first run.** The primary keeps a private
-   baseline under `bind_git_state_directory` (default
-   `/var/lib/ansible-bind/shared`). Preserve it across upgrades.
-3. Edit the Git file. Preview the changes and then deploy.
+Each primary saves the last accepted Git records in
+`/var/lib/ansible-bind/shared/db.example.com` (directory configurable via
+`bind_git_state_directory`). This private copy is the baseline used to tell
+which records you edited in Git. Back it up alongside the live file and journal.
+A new zone gets its baseline automatically during the full `bind` run.
+
+An **existing shared zone with a missing baseline** stops deployment. Restore
+the saved baseline from backup if possible. For first adoption or recovery
+without a backup, check out the **last deployed Git file** for every affected
+zone first. Set aside any pending edits. Leave `bindReset` false and check
+the [client key settings](#configure-dynamic-dns-updates). Run once with
+explicit initialization.
+
+```sh
+ansible-playbook bind.yml -l bind -t bind -e bindInitializeBaseline=true
+```
+
+This records the starting point for each missing baseline while preserving
+its live records. Existing baselines still follow the normal update rules.
+Keep the flag off in inventory. Initializing from a file with pending edits
+would mark those edits as already deployed.
+
+Edit the Git file, preview the changes and deploy.
 
 ```sh
 ansible-playbook bind.yml -l bind -t bind-zones --check
@@ -259,3 +303,10 @@ and commit the change. Deploy the files for the already configured zones.
 ```sh
 ansible-playbook bind.yml -l bind -t bind-zones
 ```
+
+After deployment the role checks the serial served on `127.0.0.1` against
+the installed file. If a previous run copied a static file but missed the
+reload, a retry issues `rndc reload <zone>` for the stale zone and checks
+again, even if the file is unchanged. A persistent mismatch fails the run.
+Always increment the static serial. This check cannot detect different data
+published under the same serial. A read-only `bind-verify` run never reloads.

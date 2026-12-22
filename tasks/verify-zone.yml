@@ -1,0 +1,53 @@
+---
+- name: Verify the running serial for {{ verified_zone }}
+  vars:
+    on_disk_soa: "{{ bind_installed_zone.stdout_lines | select('match', bind_soa_pattern) | first }}"
+    expected_serial: "{{ on_disk_soa.split()[6] | string }}"
+    soa_query: [dig, "@127.0.0.1", +norecurse, +time=2, +tries=1, +short, "{{ verified_zone.rstrip('.') }}.", SOA]
+  block:
+    # Query before reading the journal. If a live update arrives between the
+    # two reads, a second query can confirm the newer snapshot.
+    - name: Query the local server even when no handler was notified
+      ansible.builtin.command:
+        argv: "{{ soa_query }}"
+      register: bind_served_soa
+      check_mode: false
+      changed_when: false
+
+    - name: Read the installed zone including pending dynamic updates
+      ansible.builtin.command:
+        argv: [named-checkzone, -q, -D, -s, full, -o, "-", -j, "{{ verified_zone }}", "{{ bindZoneDirectory }}db.{{ verified_zone }}"]
+      register: bind_installed_zone
+      check_mode: false
+      changed_when: false
+
+    - name: Recover a missed static reload and wait for the expected SOA
+      when: (bind_served_soa.stdout.split()[2] | default('')) != expected_serial
+      block:
+        - name: Reload only the stale static zone
+          ansible.builtin.command:
+            argv: [rndc, reload, "{{ verified_zone }}"]
+          changed_when: true
+          when:
+            - verified_zone in bind_static_zones
+            - "'bind-verify' not in ansible_run_tags"
+            - not ansible_check_mode
+
+        - name: Confirm the local server is serving serial {{ expected_serial }} for {{ verified_zone }}
+          ansible.builtin.command:
+            argv: "{{ soa_query }}"
+          register: bind_rechecked_soa
+          check_mode: false
+          changed_when: false
+          until: (bind_rechecked_soa.stdout.split()[2] | default('')) == expected_serial
+          retries: 5
+          delay: 1
+
+    - name: Keep a fingerprint per record set for comparison without exposing TXT values
+      ansible.builtin.set_fact:
+        bind_zone_views: >-
+          {{ bind_zone_views | combine({verified_zone.rstrip('.') | lower: {
+             'serial': expected_serial,
+             'records': lookup('ansible.builtin.template', 'zone-view.json.j2') | from_json}}) }}
+      no_log: true
+      when: ansible_play_hosts | length > 1

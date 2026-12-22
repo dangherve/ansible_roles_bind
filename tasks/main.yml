@@ -1,60 +1,16 @@
 ---
-- name: Check BIND role and zone ownership
-  ansible.builtin.assert:
-    that:
-      - dns_type in ['master', 'slave']
-      - dns_zones is sequence and dns_zones is not string and dns_zones is not mapping
-      - dns_dynamic_zones is sequence and dns_dynamic_zones is not string and dns_dynamic_zones is not mapping
-      - zone_names | reject('string') | list | length == 0
-      - zone_names | reject('match', zone_pattern) | list | length == 0
-      - dns_zones | unique | length == dns_zones | length
-      - normalized_names | unique | length == zone_names | length
-    fail_msg: >-
-      Set dns_type to master or slave and provide lists of DNS zone names.
-      Use the identical name in both lists for a shared zone. Avoid duplicates,
-      including differences in case or trailing dots.
-  vars:
-    zone_pattern: '^[A-Za-z0-9_][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_][A-Za-z0-9_-]*)*[.]?\Z'
-    zone_names: "{{ bind_static_zones + dns_dynamic_zones }}"
-    normalized_names: "{{ zone_names | map('lower') | map('regex_replace', '[.]$', '') | list }}"
-  tags: [bind, bind-zones, bind-reset-zone]
+# No zone, key or configuration writes until preflight succeeds on every host.
+- name: Validate the entire deployment
+  ansible.builtin.import_tasks: precheck.yml
+  any_errors_fatal: true
 
 - name: Reset one dynamic zone only on explicit request
   ansible.builtin.include_tasks:
     file: reset-zone.yml
     apply:
       tags: [bind, bind-zones, bind-reset-zone]
-  vars:
-    reset_path: "{{ bindZoneDirectory }}db.{{ bind_reset_zone }}"
-    current_soa: "{{ reset_live.stdout_lines | select('match', soa_pattern) | first }}"
-    soa_pattern: '^(\S+\s+\d+\s+IN\s+SOA\s+\S+\s+\S+\s+)\d+'
-    soa_prefix: '\g<1>'
-  when:
-    - "(bindReset | bool) or ('bind-reset-zone' in ansible_run_tags)"
-    - dns_type == 'master'
+  when: dns_type == 'master' and bind_reset_requested
   tags: [bind, bind-zones, bind-reset-zone]
-
-- name: Validate the update key settings before writing files
-  ansible.builtin.assert:
-    that:
-      - bind_update_key_name is match('^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*[.]?$')
-      - bind_update_key_name | lower | regex_replace('[.]$', '') != 'rndc-key'
-      - bind_update_key_algorithm in ['hmac-sha256', 'hmac-sha384', 'hmac-sha512']
-      - bind_update_key_secret is string
-      - not bind_update_key_secret or bind_update_key_secret is match('^[A-Za-z0-9+/]+={0,2}$')
-      - bind_update_key_secret | length % 4 == 0
-    fail_msg: >-
-      Use a dedicated update key name and a supported HMAC algorithm. Supply a
-      base64 TSIG secret in Vault or omit it to use a key stored on the primary.
-  when: dns_type == "master" and dns_dynamic_zones | length > 0
-  tags: [bind]
-
-- name: Install BIND
-  ansible.builtin.include_tasks:
-    file: "setup-{{ ansible_os_family }}.yml"
-    apply:
-      tags: [bind]
-  tags: [bind]
 
 - name: Manage primary zone files
   ansible.builtin.include_tasks:
@@ -74,26 +30,23 @@
   when: dns_type == "slave"
   tags: [bind]
 
-- name: Prepare the dedicated update key on the primary
-  ansible.builtin.include_tasks:
-    file: update-key.yml
-    apply:
-      tags: [bind]
-  when: dns_type == "master" and dns_dynamic_zones | length > 0
+- name: Install the dedicated TSIG key for dynamic updates
+  ansible.builtin.template:
+    src: dns-update.key.j2
+    dest: /etc/bind/dns-update.key
+    owner: root
+    group: bind
+    mode: "0640"
+    validate: "named-checkconf %s"
+  no_log: true
+  diff: false
+  notify: Reload BIND
+  when: dns_type == 'master' and dns_dynamic_zones | length > 0
   tags: [bind]
 
 - name: Configure BIND
   tags: [bind]
-  vars:
-    bind_fragments:
-      master: [named.conf.options, named.conf.local, named.conf.dynamic]
-      slave: [named.conf.options, named.conf.slaves]
   block:
-    - name: Check if default zones are installed
-      ansible.builtin.stat:
-        path: /etc/bind/named.conf.default-zones
-      register: config_file_status
-
     - name: Validate rendered configuration before replacing any configuration file
       ansible.builtin.command:
         cmd: named-checkconf -z /dev/stdin
@@ -147,21 +100,13 @@
     file: shared-zone.yml
     apply:
       tags: [bind, bind-zones]
-  loop: "{{ bind_shared_zones }}"
+  loop: "{{ bind_shared_plans.keys() | list }}"
   loop_control:
     loop_var: shared_zone
   when: dns_type == "master"
   tags: [bind, bind-zones]
 
-- name: SOA check
-  ansible.builtin.shell: nslookup -type=soa {{ item | quote }} 127.0.0.1 | grep serial | grep -o '[0-9]*'
-  register: soa_result
-  changed_when: false
-  loop: "{{ dns_zones }}"
-
-- name: Display SOA serials
-  ansible.builtin.debug:
-    msg: "{{ item.item }} {{ item.stdout }}"
-  loop: "{{ soa_result.results }}"
-  loop_control:
-    label: "{{ item.item }}"
+- name: Check served data and compare primary servers
+  ansible.builtin.import_tasks: verify.yml
+  when: not ansible_check_mode or 'bind-verify' in ansible_run_tags
+  tags: [bind, bind-zones, bind-verify]

@@ -8,46 +8,11 @@
     group: bind
     mode: "0775"
 
-- name: Check which dynamic zones already exist
-  ansible.builtin.stat:
-    path: "{{ bindZoneDirectory }}db.{{ item }}"
-    get_checksum: false
-  loop: "{{ dns_dynamic_zones }}"
-  register: bind_dynamic_files
-
-- name: Identify dynamic zones that need an initial file
-  ansible.builtin.set_fact:
-    bind_new_dynamic_zones: >-
-      {{ bind_dynamic_files.results | rejectattr('stat.exists') | map(attribute='item') | list }}
-
-- name: Check for journals before writing any zone file
-  ansible.builtin.stat:
-    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
-    get_checksum: false
-  loop: "{{ bind_static_zones + bind_new_dynamic_zones }}"
-  register: bind_zone_journals
-
-- name: Protect pending DNS updates
-  ansible.builtin.fail:
-    msg: >-
-      {{ item }} has a journal. No zone files were replaced.
-      {% if item in bind_new_dynamic_zones %}
-      The dynamic zone's base file is missing. Check rndc zonestatus {{ item }}
-      and recover the active file before seeding from Git.
-      {% else %}
-      This zone is in dns_zones. For Git edits and live updates, also list it in dns_dynamic_zones.
-      To convert it to static, reconcile BIND's live records with Git first,
-      including any records moving to delegated child zones. See the README
-      section on upgrading an existing primary.
-      {% endif %}
-      Do not delete the journal by hand.
-  loop: "{{ bind_zone_journals.results | selectattr('stat.exists') | map(attribute='item') | list }}"
-
 # A missing or invalid child seed must stop the run before its parent changes.
 # BIND creates the journal, but a new primary needs a file with SOA and NS records.
 - name: Initialize missing dynamic zones only
   ansible.builtin.copy:
-    src: "zones/db.{{ item }}"
+    content: "{{ bind_git_sources[item] }}"
     dest: "{{ bindZoneDirectory }}db.{{ item }}"
     owner: bind
     group: bind
@@ -59,7 +24,7 @@
 
 - name: Install validated static zone files
   ansible.builtin.copy:
-    src: "zones/db.{{ item }}"
+    content: "{{ bind_git_sources[item] }}"
     dest: "{{ bindZoneDirectory }}db.{{ item }}"
     owner: root
     group: bind

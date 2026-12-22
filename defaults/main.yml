@@ -10,6 +10,8 @@ bindZoneDirectory: /var/lib/bind/
 bind_slave_directory: /var/cache/bind/slaves
 bind_git_state_directory: /var/lib/ansible-bind/shared
 bindReset: false
+# Only for intentional first adoption or recovery using the last deployed Git file.
+bindInitializeBaseline: false
 
 # Without an inventory secret the primary generates and keeps a dedicated key.
 bind_update_key_name: dns-update

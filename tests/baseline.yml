@@ -1,0 +1,53 @@
+---
+# ansible-playbook -i localhost, tests/baseline.yml
+- name: Check how the role handles a missing Git baseline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    shared_zone: example.com
+    bind_git_state_directory: "{{ scratch.path }}"
+    bindInitializeBaseline: false
+    bind_new_dynamic_zones: []
+    bind_shared_plans: {}
+  tasks:
+    - name: Create an empty temporary baseline directory
+      ansible.builtin.tempfile:
+        state: directory
+      register: scratch
+
+    - name: Test baseline initialization without contacting BIND
+      block:
+        - name: Require an explicit choice for an existing zone
+          block:
+            - ansible.builtin.include_tasks: ../tasks/precheck-shared.yml
+            - ansible.builtin.fail:
+                msg: Existing zone adopted silently
+          rescue:
+            - name: Confirm the missing baseline stopped deployment
+              ansible.builtin.assert:
+                that:
+                  - "'Missing Git baseline' in ansible_failed_result.msg"
+                  - bind_shared_plans == {}
+
+        - name: Plan adoption of an existing zone
+          ansible.builtin.include_tasks: ../tasks/precheck-shared.yml
+          vars:
+            bindInitializeBaseline: true
+
+        - name: Plan initialization of a new zone
+          ansible.builtin.include_tasks: ../tasks/precheck-shared.yml
+          vars:
+            shared_zone: new.example.com
+            bind_new_dynamic_zones: [new.example.com]
+
+        - name: Both plans should save the baseline without sending updates
+          ansible.builtin.assert:
+            that:
+              - bind_shared_plans['example.com'].changes == []
+              - bind_shared_plans['new.example.com'].changes == []
+      always:
+        - name: Remove the temporary directory
+          ansible.builtin.file:
+            path: "{{ scratch.path }}"
+            state: absent

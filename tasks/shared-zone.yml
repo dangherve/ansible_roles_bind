@@ -1,64 +1,10 @@
 ---
-- name: Validate the Git file for the shared zone
-  ansible.builtin.command:
-    argv: [named-checkzone, -q, -D, -s, full, -o, "-", "{{ shared_zone }}", "-"]
-    stdin: "{{ lookup('ansible.builtin.file', 'zones/db.' ~ shared_zone, rstrip=false) }}"
-  register: bind_git_zone
-  changed_when: false
-  check_mode: false
-
-- name: Check for the last accepted Git file
-  ansible.builtin.stat:
-    path: "{{ bind_git_state_directory }}/db.{{ shared_zone }}"
-    get_checksum: false
-  register: bind_has_baseline
-
-- name: Read the last accepted Git file
-  ansible.builtin.command:
-    argv: [named-checkzone, -q, -D, -s, full, -o, "-", "{{ shared_zone }}", "{{ bind_git_state_directory }}/db.{{ shared_zone }}"]
-  register: bind_prior_zone
-  when: bind_has_baseline.stat.exists
-  changed_when: false
-  check_mode: false
-
-- name: Explain first adoption of an existing shared zone
-  ansible.builtin.debug:
-    msg: >-
-      Recording the current Git file for {{ shared_zone }} as the starting point.
-      Existing live records are unchanged. Subsequent Git edits will be applied.
-  when: not bind_has_baseline.stat.exists and shared_zone not in bind_new_dynamic_zones
-
-- name: Reconcile changed Git records with the live primary
-  when: bind_has_baseline.stat.exists and bind_prior_zone.stdout != bind_git_zone.stdout
+- name: Apply the checked update only if the live SOA still matches
+  when: plan.changes | length > 0 and not ansible_check_mode
   vars:
     line_break: "\n"
-    old_lines: "{{ bind_prior_zone.stdout_lines }}"
-    git_lines: "{{ bind_git_zone.stdout_lines }}"
-    live_lines: "{{ bind_live_zone.stdout_lines }}"
-    plan: "{{ lookup('ansible.builtin.template', 'shared-update.json.j2') | from_json }}"
+    plan: "{{ bind_shared_plans[shared_zone] }}"
   block:
-    - name: Read live data including the journal
-      ansible.builtin.command:
-        argv: [named-checkzone, -q, -D, -s, full, -o, "-", -j, "{{ shared_zone }}", "{{ bindZoneDirectory }}db.{{ shared_zone }}"]
-      register: bind_live_zone
-      changed_when: false
-      check_mode: false
-
-    - name: Stop if Git and a live client changed the same record set
-      ansible.builtin.assert:
-        that: plan.conflicts | length == 0
-        fail_msg: >-
-          Conflicting records in {{ shared_zone }}: {{ plan.conflicts | join(', ') }}.
-          Reconcile the live values and Git before retrying. No update was sent for this zone.
-
-    - name: Validate the combined zone before submitting any changes
-      ansible.builtin.command:
-        argv: [named-checkzone, "{{ shared_zone }}", "-"]
-        stdin: "{{ plan.candidate | join(line_break) }}"
-      check_mode: false
-      changed_when: false
-      when: plan.changes | length > 0
-
     - name: Send a single signed DNS update conditional on the current SOA
       ansible.builtin.command:
         argv: [nsupdate, -v, -k, /etc/bind/dns-update.key]
@@ -68,7 +14,6 @@
           prereq yxrrset {{ shared_zone.rstrip('.') }}. IN SOA {{ plan.soa }}
           {{ plan.changes | join(line_break) }}
           send
-      when: plan.changes | length > 0
       changed_when: true
 
     - name: Read back the applied changes before accepting the Git file
@@ -76,7 +21,6 @@
         argv: [named-checkzone, -q, -D, -s, full, -o, "-", -j, "{{ shared_zone }}", "{{ bindZoneDirectory }}db.{{ shared_zone }}"]
       register: bind_after_zone
       changed_when: false
-      when: plan.changes | length > 0 and not ansible_check_mode
 
     - name: Confirm all requested record sets reached BIND
       ansible.builtin.assert:
@@ -85,12 +29,13 @@
           - verified.changes | length == 0
         fail_msg: "BIND did not apply all requested records for {{ shared_zone }}. The previous Git file is still saved."
       vars:
-        verified: "{{ lookup('ansible.builtin.template', 'shared-update.json.j2', template_vars={'live_lines': bind_after_zone.stdout_lines}) | from_json }}"
-      when: plan.changes | length > 0 and not ansible_check_mode
+        old_lines: "{{ plan.old_lines }}"
+        git_lines: "{{ bind_git_records[shared_zone].splitlines() }}"
+        live_lines: "{{ bind_after_zone.stdout_lines }}"
+        verified: "{{ lookup('ansible.builtin.template', 'shared-update.json.j2') | from_json }}"
 
 - name: Remember the initial or successfully applied Git file
   ansible.builtin.include_tasks: save-baseline.yml
   vars:
     baseline_zone: "{{ shared_zone }}"
-    baseline_records: "{{ bind_git_zone.stdout }}"
-  when: not bind_has_baseline.stat.exists or bind_prior_zone.stdout != bind_git_zone.stdout
+    baseline_records: "{{ bind_git_records[shared_zone] }}"

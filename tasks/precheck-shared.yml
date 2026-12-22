@@ -1,0 +1,62 @@
+---
+- name: Check for the last accepted Git file
+  ansible.builtin.stat:
+    path: "{{ bind_git_state_directory }}/db.{{ shared_zone }}"
+    get_checksum: false
+  register: bind_has_baseline
+
+- name: Protect existing shared zones from unintentional adoption
+  ansible.builtin.assert:
+    that: >-
+      bind_has_baseline.stat.exists or shared_zone in bind_new_dynamic_zones
+      or bindInitializeBaseline | bool
+    fail_msg: >-
+      Missing Git baseline for existing zone {{ shared_zone }}.
+      Restore {{ bind_git_state_directory }}/db.{{ shared_zone }} from backup.
+      For intentional adoption, check out the last deployed Git file and run
+      once with -e bindInitializeBaseline=true. This records the file without
+      applying its records to the live zone.
+
+- name: Read the last accepted Git file
+  ansible.builtin.command:
+    argv: [named-checkzone, -q, -D, -s, full, -o, "-", "{{ shared_zone }}", "{{ bind_git_state_directory }}/db.{{ shared_zone }}"]
+  register: bind_prior_zone
+  when: bind_has_baseline.stat.exists
+  changed_when: false
+  check_mode: false
+
+- name: Plan an initial baseline without sending any DNS updates
+  ansible.builtin.set_fact:
+    bind_shared_plans: "{{ bind_shared_plans | combine({shared_zone: {'changes': []}}) }}"
+  when: not bind_has_baseline.stat.exists
+
+- name: Preflight edits against the last Git records and the current journal
+  when: bind_has_baseline.stat.exists and bind_prior_zone.stdout != bind_git_records[shared_zone]
+  vars:
+    line_break: "\n"
+    old_lines: "{{ bind_prior_zone.stdout_lines }}"
+    git_lines: "{{ bind_git_records[shared_zone].splitlines() }}"
+    live_lines: "{{ bind_live_records[shared_zone] }}"
+    plan: "{{ lookup('ansible.builtin.template', 'shared-update.json.j2') | from_json }}"
+  block:
+    - name: Stop if Git and a live client changed the same record set
+      ansible.builtin.assert:
+        that: plan.conflicts | length == 0
+        fail_msg: >-
+          Conflicting records in {{ shared_zone }}: {{ plan.conflicts | join(', ') }}.
+          Reconcile the live values and Git before retrying. No update was sent.
+
+    - name: Validate the combined zone before submitting any changes
+      ansible.builtin.command:
+        argv: [named-checkzone, "{{ shared_zone }}", "-"]
+        stdin: "{{ plan.candidate | join(line_break) }}"
+      check_mode: false
+      changed_when: false
+      when: plan.changes | length > 0
+
+    - name: Keep the exact update and SOA prerequisite that passed validation
+      ansible.builtin.set_fact:
+        bind_shared_plans: >-
+          {{ bind_shared_plans | combine({shared_zone: {
+             'old_lines': old_lines, 'changes': plan.changes, 'soa': plan.soa}}) }}
+      no_log: true

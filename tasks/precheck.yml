@@ -1,0 +1,119 @@
+---
+- name: Check BIND role and zone ownership
+  ansible.builtin.assert:
+    that:
+      - dns_type in ['master', 'slave']
+      - dns_zones is sequence and dns_zones is not string and dns_zones is not mapping
+      - dns_dynamic_zones is sequence and dns_dynamic_zones is not string and dns_dynamic_zones is not mapping
+      - zone_names | reject('string') | list | length == 0
+      - zone_names | reject('match', zone_pattern) | list | length == 0
+      - dns_zones | unique | length == dns_zones | length
+      - normalized_names | unique | length == zone_names | length
+    fail_msg: >-
+      Set dns_type to master or slave and provide lists of DNS zone names.
+      Use the identical name in both lists for a shared zone. Avoid duplicates,
+      including differences in case or trailing dots.
+  vars:
+    zone_pattern: '^[A-Za-z0-9_][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_][A-Za-z0-9_-]*)*[.]?\Z'
+    zone_names: "{{ bind_static_zones + dns_dynamic_zones }}"
+    normalized_names: "{{ zone_names | map('lower') | map('regex_replace', '[.]$', '') | list }}"
+  tags: [bind, bind-zones, bind-reset-zone, bind-verify]
+
+- name: Require a single batch for cross-host checks
+  ansible.builtin.assert:
+    that: ansible_play_batch | length == ansible_play_hosts_all | length
+    fail_msg: Run the BIND play with strategy linear and all selected hosts in one batch.
+  tags: [bind, bind-zones, bind-reset-zone, bind-verify]
+
+- name: Clear per-run state before validation
+  ansible.builtin.set_fact:
+    bind_ready: false
+    bind_config_check: {}
+    bind_shared_plans: {}
+    bind_git_sources: {}
+  tags: [bind, bind-zones, bind-reset-zone]
+
+- name: Validate the update key settings before writing files
+  ansible.builtin.assert:
+    that:
+      - bind_update_key_name is match('^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*[.]?$')
+      - bind_update_key_name | lower | regex_replace('[.]$', '') != 'rndc-key'
+      - bind_update_key_algorithm in ['hmac-sha256', 'hmac-sha384', 'hmac-sha512']
+      - bind_update_key_secret is string
+      - not bind_update_key_secret or bind_update_key_secret is match('^[A-Za-z0-9+/]+={0,2}$')
+      - bind_update_key_secret | length % 4 == 0
+    fail_msg: >-
+      Use a dedicated update key name and a supported HMAC algorithm. Supply a
+      base64 TSIG secret in Vault or omit it to use a key stored on the primary.
+  when: dns_type == "master" and dns_dynamic_zones | length > 0
+  tags: [bind]
+
+- name: Install BIND
+  ansible.builtin.include_tasks:
+    file: "setup-{{ ansible_os_family }}.yml"
+    apply:
+      tags: [bind]
+  tags: [bind]
+
+- name: Prepare the dedicated update key on the primary
+  ansible.builtin.include_tasks:
+    file: update-key.yml
+    apply:
+      tags: [bind]
+  when: dns_type == "master" and dns_dynamic_zones | length > 0
+  tags: [bind]
+
+- name: Validate all primary zone inputs before installing any of them
+  ansible.builtin.include_tasks:
+    file: precheck-zones.yml
+    apply:
+      tags: [bind, bind-zones]
+  when: dns_type == 'master'
+  tags: [bind, bind-zones]
+
+- name: Check the requested reset before any host freezes a zone
+  ansible.builtin.include_tasks:
+    file: precheck-reset.yml
+    apply:
+      tags: [bind, bind-zones, bind-reset-zone]
+  when: dns_type == 'master' and bind_reset_requested
+  tags: [bind, bind-zones, bind-reset-zone]
+
+- name: Check for the distribution's default zones
+  ansible.builtin.stat:
+    path: /etc/bind/named.conf.default-zones
+  register: config_file_status
+  tags: [bind]
+
+# Each proposed database is checked separately, including files that do not
+# exist on the target yet. Render the pending key in memory, never in logs.
+- name: Validate proposed BIND configuration before deployment
+  ansible.builtin.command:
+    cmd: named-checkconf /dev/stdin
+    stdin: "{{ lookup('ansible.builtin.template', 'named.conf.j2') }}"
+  vars:
+    bind_inline_fragments: true
+    bind_inline_key: true
+  no_log: "{{ dns_type == 'master' and dns_dynamic_zones | length > 0 }}"
+  changed_when: false
+  check_mode: false
+  tags: [bind]
+
+- name: Check installed configuration for a zone-only deployment
+  ansible.builtin.command: named-checkconf /etc/bind/named.conf
+  changed_when: false
+  check_mode: false
+  when: "'bind' not in ansible_run_tags and 'all' not in ansible_run_tags"
+  tags: [bind-zones]
+
+- name: Mark this host ready only after all its checks passed
+  ansible.builtin.set_fact:
+    bind_ready: true
+  tags: [bind, bind-zones, bind-reset-zone]
+
+- name: Require every targeted host to have passed preflight
+  ansible.builtin.assert:
+    that: hostvars[item].bind_ready | default(false) | bool
+    fail_msg: "Missing preflight for {{ item }}. Run the BIND role together on all selected hosts with strategy linear."
+  loop: "{{ ansible_play_hosts_all }}"
+  tags: [bind, bind-zones, bind-reset-zone]

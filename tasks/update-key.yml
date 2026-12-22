@@ -32,14 +32,3 @@
         key_text: >-
           {{ (bind_installed_key.content | b64decode) if bind_existing_key.stat.exists
              else bind_generated_key.stdout }}
-
-    - name: Install the dedicated TSIG key for dynamic updates
-      ansible.builtin.template:
-        src: dns-update.key.j2
-        dest: /etc/bind/dns-update.key
-        owner: root
-        group: bind
-        mode: "0640"
-        validate: "named-checkconf %s"
-      diff: false
-      notify: Reload BIND

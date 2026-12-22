@@ -1,0 +1,71 @@
+---
+- name: Check which dynamic zones already exist
+  ansible.builtin.stat:
+    path: "{{ bindZoneDirectory }}db.{{ item }}"
+    get_checksum: false
+  loop: "{{ dns_dynamic_zones }}"
+  register: bind_dynamic_files
+
+- name: Identify dynamic zones that need an initial file
+  ansible.builtin.set_fact:
+    bind_new_dynamic_zones: >-
+      {{ bind_dynamic_files.results | rejectattr('stat.exists') | map(attribute='item') | list }}
+
+- name: Check for journals before writing any zone file
+  ansible.builtin.stat:
+    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
+    get_checksum: false
+  loop: "{{ bind_static_zones + bind_new_dynamic_zones }}"
+  register: bind_zone_journals
+
+- name: Protect pending DNS updates
+  ansible.builtin.fail:
+    msg: >-
+      {{ item }} has a journal. No zone files were replaced.
+      {% if item in bind_new_dynamic_zones %}
+      The dynamic zone's base file is missing. Check rndc zonestatus {{ item }}
+      and recover the active file before seeding from Git.
+      {% else %}
+      This zone is in dns_zones. For Git edits and live updates, also list it in dns_dynamic_zones.
+      To convert it to static, reconcile BIND's live records with Git first,
+      including any records moving to delegated child zones. See the README
+      section on upgrading an existing primary.
+      {% endif %}
+      Do not delete the journal by hand.
+  loop: "{{ bind_zone_journals.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+- name: Capture the Git inputs once so deployment uses the checked files
+  ansible.builtin.set_fact:
+    bind_git_sources: >-
+      {{ bind_git_sources | combine({item: lookup('ansible.builtin.file', 'zones/db.' ~ item, rstrip=false)}) }}
+  loop: "{{ (dns_zones + bind_new_dynamic_zones) | unique | list }}"
+
+- name: Validate every proposed Git file including static zones and new dynamic seeds
+  ansible.builtin.command:
+    argv: [named-checkzone, -D, -s, full, -o, "-", "{{ item }}", "-"]
+    stdin: "{{ bind_git_sources[item] }}"
+  register: bind_checked_git
+  changed_when: false
+  check_mode: false
+  loop: "{{ bind_git_sources.keys() | list }}"
+
+- name: Read existing dynamic databases with their journals
+  ansible.builtin.command:
+    argv: [named-checkzone, -q, -D, -s, full, -o, "-", -j, "{{ item }}", "{{ bindZoneDirectory }}db.{{ item }}"]
+  loop: "{{ dns_dynamic_zones | difference(bind_new_dynamic_zones) }}"
+  register: bind_checked_live
+  changed_when: false
+  check_mode: false
+
+- name: Index the validated records by zone
+  ansible.builtin.set_fact:
+    bind_git_records: "{{ dict(bind_checked_git.results | map(attribute='item') | zip(bind_checked_git.results | map(attribute='stdout'))) }}"
+    bind_live_records: "{{ dict(bind_checked_live.results | map(attribute='item') | zip(bind_checked_live.results | map(attribute='stdout_lines'))) }}"
+  no_log: true
+
+- name: Check all shared zones for conflicts before sending any DNS updates
+  ansible.builtin.include_tasks: precheck-shared.yml
+  loop: "{{ bind_shared_zones }}"
+  loop_control:
+    loop_var: shared_zone
+  when: not bind_reset_requested or shared_zone != (bind_reset_zone | default(''))

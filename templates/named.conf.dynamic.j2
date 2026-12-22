@@ -1,7 +1,11 @@
 // WARNING: this file is managed by ansible (roles/bind/named.conf.dynamic.j2)
 
 {% if dns_dynamic_zones %}
+{% if bind_inline_key | default(false) %}
+{% include "dns-update.key.j2" %}
+{% else %}
 include "/etc/bind/dns-update.key";
+{% endif %}
 {% if bind_allow_legacy_rndc_updates | bool %}
 include "/etc/bind/rndc.key";
 {% endif %}
