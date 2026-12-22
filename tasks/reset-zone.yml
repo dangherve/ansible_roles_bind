@@ -1,126 +1,13 @@
----
-- name: Require one explicitly named dynamic zone on this primary
-  ansible.builtin.assert:
-    that:
-      - bind_reset_zone is defined
-      - bind_reset_zone is string
-      - bind_reset_zone is match('^[A-Za-z0-9_][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_][A-Za-z0-9_-]*)*[.]?\Z')
-      - bind_reset_zone in dns_dynamic_zones
-    fail_msg: Supply -e bind_reset_zone=<name> using the exact name in dns_dynamic_zones.
+- name: "stop bind service"
+  service : name=bind9 state=stopped enabled=yes
+  tags:
+    - bind
 
-- name: Validate the initial Git file and expand it to one record per line
-  ansible.builtin.command:
-    argv: [named-checkzone, -q, -D, -s, full, -o, "-", "{{ bind_reset_zone }}", "-"]
-    stdin: "{{ lookup('ansible.builtin.file', 'zones/db.' ~ bind_reset_zone, rstrip=false) }}"
-  register: reset_seed
-  changed_when: false
-  check_mode: false
 
-- name: Check which zone BIND is serving
-  ansible.builtin.command:
-    argv: [rndc, zonestatus, "{{ bind_reset_zone }}"]
-  register: reset_status
-  changed_when: false
-  check_mode: false
+- name: remove dynamic file
+  file:
+    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
+    state: absent
+  with_items: "{{ dns_zones }}"
+  tags: [bind, bind-zones]
 
-- name: Require an active unsigned dynamic primary at the expected path
-  ansible.builtin.assert:
-    that:
-      - "('files: ' ~ reset_path) in reset_status.stdout_lines"
-      - "'type: primary' in reset_status.stdout_lines"
-      - "'dynamic: yes' in reset_status.stdout_lines"
-      - "'frozen: no' in reset_status.stdout_lines"
-      - "'secure: no' in reset_status.stdout_lines"
-
-- name: Read the current records including journaled updates
-  ansible.builtin.command:
-    argv: [named-checkzone, -q, -D, -s, full, -o, "-", -j, "{{ bind_reset_zone }}", "{{ reset_path }}"]
-  register: reset_live
-  changed_when: false
-  check_mode: false
-
-- name: Check both SOA records before pausing updates
-  ansible.builtin.assert:
-    that:
-      - reset_seed.stdout_lines | select('match', soa_pattern) | list | length == 1
-      - reset_live.stdout_lines | select('match', soa_pattern) | list | length == 1
-      - "('serial: ' ~ current_soa.split()[6]) in reset_status.stdout_lines"
-    fail_msg: Check the zone files and live SOA serial before retrying the reset.
-
-# BIND owns the serial. Repeating a reset with identical records is a no-op.
-- name: Compare the zone with Git ignoring the SOA serial and record order
-  ansible.builtin.debug:
-    msg: "{{ bind_reset_zone }} {{ 'would be reset to its Git records' if differs else 'already matches Git' }}"
-  vars:
-    differs: >-
-      {{ (reset_seed.stdout_lines | map('regex_replace', soa_pattern, soa_prefix) | sort(case_sensitive=true))
-         != (reset_live.stdout_lines | map('regex_replace', soa_pattern, soa_prefix) | sort(case_sensitive=true)) }}
-  register: reset_comparison
-  changed_when: differs
-
-- name: Reset the selected zone while BIND continues answering queries
-  when: reset_comparison.changed and not ansible_check_mode
-  vars:
-    old_serial: "{{ current_soa.split()[6] }}"
-    next_serial: "{{ (old_serial | int % 4294967295) + 1 }}"
-  block:
-    - name: Pause updates and flush the live zone
-      ansible.builtin.command:
-        argv: [rndc, freeze, "{{ bind_reset_zone }}"]
-      changed_when: true
-
-    - name: Replace the frozen database and always resume updates
-      block:
-        - name: Abort if records changed between comparison and freeze
-          ansible.builtin.command:
-            argv: [rndc, zonestatus, "{{ bind_reset_zone }}"]
-          register: reset_frozen
-          changed_when: false
-          failed_when: >-
-            reset_frozen.rc != 0 or 'frozen: yes' not in reset_frozen.stdout_lines or
-            ('files: ' ~ reset_path) not in reset_frozen.stdout_lines or
-            ('serial: ' ~ old_serial) not in reset_frozen.stdout_lines
-
-        - name: Ask BIND to clean the frozen journal
-          ansible.builtin.command:
-            argv: [rndc, sync, -clean, "{{ bind_reset_zone }}"]
-          changed_when: true
-
-        - name: Stop if BIND retained a journal
-          ansible.builtin.stat:
-            path: "{{ reset_path }}.jnl"
-            get_checksum: false
-          register: reset_journal
-          failed_when: reset_journal.stat.exists
-
-        - name: Back up the flushed zone and install the Git records with a newer serial
-          ansible.builtin.copy:
-            content: |
-              {{ reset_seed.stdout | regex_replace(soa_pattern, soa_prefix ~ next_serial, multiline=true) }}
-            dest: "{{ reset_path }}"
-            owner: bind
-            group: bind
-            mode: "0640"
-            backup: true
-            validate: "named-checkzone {{ bind_reset_zone }} %s"
-          register: reset_copy
-      always:
-        - name: Resume updates to this zone
-          ansible.builtin.command:
-            argv: [rndc, thaw, "{{ bind_reset_zone }}"]
-          changed_when: true
-
-    - name: Confirm BIND loaded the reset zone and accepts updates again
-      ansible.builtin.command:
-        argv: [rndc, zonestatus, "{{ bind_reset_zone }}"]
-      register: reset_loaded
-      changed_when: false
-      until: >-
-        reset_loaded.rc == 0 and 'frozen: no' in reset_loaded.stdout_lines and
-        ('serial: ' ~ next_serial) in reset_loaded.stdout_lines
-      retries: 10
-      delay: 1
-
-    - name: Show the backup made immediately before the reset
-      ansible.builtin.debug:
-        msg: "Saved the previous records in {{ reset_copy.backup_file }}"

@@ -1,4 +1,5 @@
 ---
+
 - name: Ensure the primary zone directory is writable by BIND
   ansible.builtin.file:
     path: "{{ bindZoneDirectory }}"
@@ -43,6 +44,7 @@
   loop: "{{ bind_zone_journals.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
 # A missing or invalid child seed must stop the run before its parent changes.
+#IS IT NECESSARY BIND DO IT AUTOMATICALY ?
 - name: Initialize missing dynamic zones only
   ansible.builtin.copy:
     src: "zones/db.{{ item }}"

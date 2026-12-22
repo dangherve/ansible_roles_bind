@@ -12,4 +12,4 @@ bind_slave_directory: /var/cache/bind/slaves
 # Only primaries serving dynamic zones need the Vault variable.
 bind_update_key_name: dns-update
 bind_update_key_algorithm: hmac-sha256
-bind_update_key_secret: "{{ vault_bind_update_key_secret | default('') }}"
+
