@@ -1,0 +1,15 @@
+---
+- name: Apply the prepared changes to {{ bind_managed_zone }}
+  include_tasks: "{{ 'reset-zone.yml' if (bindReset | bool) else 'shared-zone.yml' }}"
+  vars:
+    bind_reset_target: "{{ bind_managed_zone }}"
+    shared_zone: "{{ bind_managed_zone }}"
+
+- name: Save the applied Git version for {{ bind_managed_zone }}
+  include_tasks: save-baseline.yml
+  vars:
+    baseline_zone: "{{ bind_managed_zone }}"
+    baseline_records: >-
+      {{ bind_reset_plans[bind_managed_zone].records if (bindReset | bool)
+         else bind_git_records[bind_managed_zone] }}
+  when: bind_managed_zone in bind_shared_zones

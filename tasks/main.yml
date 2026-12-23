@@ -6,12 +6,12 @@
 
 - name: Reset all dynamic zones only on explicit request
   ansible.builtin.include_tasks:
-    file: reset-zone.yml
+    file: apply-zone.yml
     apply:
       tags: [bind, bind-zones]
   loop: "{{ dns_dynamic_zones }}"
   loop_control:
-    loop_var: bind_reset_target
+    loop_var: bind_managed_zone
   when: dns_type == 'master' and (bindReset | bool) and not ansible_check_mode
   tags: [bind, bind-zones]
 
@@ -74,13 +74,13 @@
 
 - name: Apply Git edits to zones that also accept live updates
   ansible.builtin.include_tasks:
-    file: shared-zone.yml
+    file: apply-zone.yml
     apply:
       tags: [bind, bind-zones]
   loop: "{{ bind_shared_plans.keys() | list }}"
   loop_control:
-    loop_var: shared_zone
-  when: dns_type == "master"
+    loop_var: bind_managed_zone
+  when: dns_type == 'master' and not (bindReset | bool)
   tags: [bind, bind-zones]
 
 - name: Check served data and compare primary servers

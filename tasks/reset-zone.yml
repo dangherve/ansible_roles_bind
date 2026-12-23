@@ -64,10 +64,3 @@
     - name: Show the backup made immediately before the reset
       ansible.builtin.debug:
         msg: "Saved the previous records in {{ reset_copy.backup_file }}"
-
-- name: Align the accepted Git file after resetting a shared zone
-  ansible.builtin.include_tasks: save-baseline.yml
-  vars:
-    baseline_zone: "{{ bind_reset_target }}"
-    baseline_records: "{{ bind_reset_plans[bind_reset_target].records }}"
-  when: bind_reset_target in bind_shared_zones and not ansible_check_mode
