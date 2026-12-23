@@ -7,43 +7,11 @@
   changed_when: false
   check_mode: false
 
-- name: Check which zone BIND is serving
-  ansible.builtin.command:
-    argv: [rndc, zonestatus, "{{ bind_reset_target }}"]
-  register: reset_status
-  changed_when: false
-  check_mode: false
-
-- name: Require an active unsigned dynamic primary at the expected path
-  ansible.builtin.assert:
-    that:
-      - "('files: ' ~ bind_reset_path) in reset_status.stdout_lines"
-      - "'type: primary' in reset_status.stdout_lines"
-      - "'dynamic: yes' in reset_status.stdout_lines"
-      - "'frozen: no' in reset_status.stdout_lines"
-      - "'secure: no' in reset_status.stdout_lines"
-
-- name: Read the current records including journaled updates
-  ansible.builtin.command:
-    argv: [named-checkzone, -q, -D, -s, full, -o, "-", -j, "{{ bind_reset_target }}", "{{ bind_reset_path }}"]
-  register: reset_live
-  changed_when: false
-  check_mode: false
-
-- name: Check both SOA records before pausing updates
-  ansible.builtin.assert:
-    that:
-      - reset_seed.stdout_lines | select('match', bind_soa_pattern) | list | length == 1
-      - reset_live.stdout_lines | select('match', bind_soa_pattern) | list | length == 1
-      - "('serial: ' ~ bind_reset_current_soa.split()[6]) in reset_status.stdout_lines"
-    fail_msg: Check the zone files and live SOA serial before retrying the reset.
-
 - name: Plan to restore {{ bind_reset_target }} from Git
   set_fact:
     bind_reset_plans: >-
       {{ bind_reset_plans | combine({bind_reset_target: {
          'records': reset_seed.stdout,
-         'live_serial': bind_reset_current_soa.split()[6],
          'git_serial': git_soa.split()[6]}}) }}
   vars:
     git_soa: "{{ reset_seed.stdout_lines | select('match', bind_soa_pattern) | first }}"

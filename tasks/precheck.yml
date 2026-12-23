@@ -58,7 +58,7 @@
   when: dns_type == 'master'
   tags: [bind, bind-zones]
 
-- name: Check all requested resets before any host freezes a zone
+- name: Validate Git files for all requested resets
   ansible.builtin.include_tasks:
     file: precheck-reset.yml
     apply:

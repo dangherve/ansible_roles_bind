@@ -61,6 +61,30 @@
   ansible.builtin.meta: flush_handlers
   tags: [bind, bind-zones]
 
+- name: Check live reset targets after loading the BIND configuration
+  when: (bindReset | bool) and not ansible_check_mode
+  any_errors_fatal: true
+  tags: [bind, bind-zones]
+  block:
+    - name: Require every selected host to reach the reset
+      assert:
+        that: ansible_play_batch | length == ansible_play_hosts_all | length
+
+    - name: Confirm BIND is using the file to be reset
+      command:
+        argv: [rndc, zonestatus, "{{ bind_reset_target }}"]
+      register: bind_reset_status
+      until: >-
+        bind_reset_status.rc == 0 and
+        ('files: ' ~ bind_reset_path) in bind_reset_status.stdout_lines
+      retries: 5
+      delay: 1
+      changed_when: false
+      loop: "{{ bind_reset_plans.keys() | list }}"
+      loop_control:
+        loop_var: bind_reset_target
+      when: dns_type == 'master'
+
 - name: Apply the planned updates or resets to dynamic zones
   ansible.builtin.include_tasks:
     file: apply-zone.yml

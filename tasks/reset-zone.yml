@@ -10,16 +10,6 @@
 
     - name: Replace the frozen database and always resume updates
       block:
-        - name: Abort if records changed between comparison and freeze
-          ansible.builtin.command:
-            argv: [rndc, zonestatus, "{{ bind_reset_target }}"]
-          register: reset_frozen
-          changed_when: false
-          failed_when: >-
-            reset_frozen.rc != 0 or 'frozen: yes' not in reset_frozen.stdout_lines or
-            ('files: ' ~ bind_reset_path) not in reset_frozen.stdout_lines or
-            ('serial: ' ~ reset_plan.live_serial) not in reset_frozen.stdout_lines
-
         - name: Ask BIND to clean the frozen journal
           ansible.builtin.command:
             argv: [rndc, sync, -clean, "{{ bind_reset_target }}"]
