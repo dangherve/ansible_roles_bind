@@ -43,5 +43,8 @@
     bind_reset_plans: >-
       {{ bind_reset_plans | combine({bind_reset_target: {
          'records': reset_seed.stdout,
-         'serial': bind_reset_current_soa.split()[6]}}) }}
+         'live_serial': bind_reset_current_soa.split()[6],
+         'git_serial': git_soa.split()[6]}}) }}
+  vars:
+    git_soa: "{{ reset_seed.stdout_lines | select('match', bind_soa_pattern) | first }}"
   changed_when: ansible_check_mode
