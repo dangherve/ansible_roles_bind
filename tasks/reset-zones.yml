@@ -1,29 +1,27 @@
 ---
-- name: Restore all planned zone files while BIND is stopped
-  block:
-    - name: Stop BIND for the reset
-      service:
-        name: bind9
-        state: stopped
+- name: Stop BIND for the reset
+  service:
+    name: bind9
+    state: stopped
 
-    - name: Remove the dynamic journals
-      file:
-        path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
-        state: absent
-      loop: "{{ bind_reset_plans.keys() | list }}"
+- name: Remove the dynamic journals
+  file:
+    path: "{{ bindZoneDirectory }}db.{{ item }}.jnl"
+    state: absent
+  loop: "{{ bind_reset_plans.keys() | list }}"
 
-    - name: Install the Git zone files with their configured SOA serials
-      copy:
-        content: |
-          {{ bind_reset_plans[item].records }}
-        dest: "{{ bindZoneDirectory }}db.{{ item }}"
-        owner: bind
-        group: bind
-        mode: "0640"
-        validate: "named-checkzone {{ item }} %s"
-      loop: "{{ bind_reset_plans.keys() | list }}"
-  always:
-    - name: Start BIND after the reset
-      service:
-        name: bind9
-        state: started
+- name: Install the Git zone files with their configured SOA serials
+  copy:
+    content: |
+      {{ bind_reset_plans[item].records }}
+    dest: "{{ bindZoneDirectory }}db.{{ item }}"
+    owner: bind
+    group: bind
+    mode: "0640"
+    validate: "named-checkzone {{ item }} %s"
+  loop: "{{ bind_reset_plans.keys() | list }}"
+
+- name: Start BIND after the reset
+  service:
+    name: bind9
+    state: started

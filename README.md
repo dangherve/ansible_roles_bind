@@ -161,8 +161,7 @@ Leave `bindReset: false` in inventory for routine deployments. Normal runs apply
 
 The role validates the Git files before deploying changes. A full run can promote a secondary to primary and reset it in the same run. After checking the target files, the role stops BIND once on each selected primary, removes the dynamic journals, and installs the Git files with their configured SOA serials. It then starts BIND, verifies the restored zones, and saves the Git baseline for shared zones. The reset creates no backups. For secondaries to transfer the reset zone, set a newer serial in Git before running the reset.
 
-Schedule a maintenance window. All DNS service on each selected primary is unavailable while BIND is stopped. The `--check` preview validates the Git files without stopping the service.
-
+Schedule a maintenance window. All DNS service on each selected primary is unavailable while BIND is stopped. If a reset task fails, the play stops. Any BIND services already stopped stay down until the administrator resolves the error and starts them. The `--check` preview validates the Git files without stopping the service.
 
 ## Configure dynamic DNS updates
 

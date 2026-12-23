@@ -90,6 +90,7 @@
     file: reset-zones.yml
     apply:
       tags: [bind, bind-zones]
+      any_errors_fatal: true
   when:
     - dns_type == 'master'
     - bindReset | bool
