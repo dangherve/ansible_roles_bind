@@ -42,12 +42,3 @@
           until: (bind_rechecked_soa.stdout.split()[2] | default('')) == expected_serial
           retries: 5
           delay: 1
-
-    - name: Keep a fingerprint per record set for comparison without exposing TXT values
-      ansible.builtin.set_fact:
-        bind_zone_views: >-
-          {{ bind_zone_views | combine({verified_zone.rstrip('.') | lower: {
-             'serial': expected_serial,
-             'records': lookup('ansible.builtin.template', 'zone-view.json.j2') | from_json}}) }}
-      no_log: true
-      when: ansible_play_hosts | length > 1

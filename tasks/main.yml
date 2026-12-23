@@ -111,7 +111,15 @@
     - not (bindReset | bool) or not ansible_check_mode
   tags: [bind, bind-zones]
 
-- name: Check served data and compare primary servers
-  ansible.builtin.import_tasks: verify.yml
-  when: not ansible_check_mode or 'bind-verify' in ansible_run_tags
+- name: Verify the local SOA for each primary zone
+  include_tasks:
+    file: verify-zone.yml
+    apply:
+      tags: [bind, bind-zones, bind-verify]
+  loop: "{{ bind_all_zones }}"
+  loop_control:
+    loop_var: verified_zone
+  when:
+    - dns_type == 'master'
+    - not ansible_check_mode or 'bind-verify' in ansible_run_tags
   tags: [bind, bind-zones, bind-verify]

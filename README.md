@@ -35,13 +35,9 @@ hosts. A `bind-zones` run checks the installed configuration instead. A failure
 during these checks stops the deployment on all selected hosts. A later
 runtime failure can still leave a partial deployment. Correct it and rerun.
 
-Both deployment tags check each local primary's SOA against its zone file
-plus journal, then compare common zones across the selected primaries.
-Run **`bind-verify` alone** for a read-only check. The report shows the SOA
-serials and lists the record names and types that differ, including differences
-in TTL. Independent serials alone are fine. `DIFFERENT` is informational.
-The role leaves each primary's live records in place. A single-host run
-can check only that host.
+Both deployment tags check the SOA serial served by each primary against its
+own zone file and journal. Run **`bind-verify` alone** for a read-only check
+of the local serials on the selected primaries.
 
 Send each external DNS update to **both primaries**. An update to
 `127.0.0.1` on `ca` only changes `ca`. With a primary and secondaries, send
