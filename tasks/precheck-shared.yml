@@ -30,8 +30,8 @@
     bind_shared_plans: "{{ bind_shared_plans | combine({shared_zone: {'changes': []}}) }}"
   when: not bind_has_baseline.stat.exists
 
-- name: Preflight edits against the last Git records and the current journal
-  when: bind_has_baseline.stat.exists and bind_prior_zone.stdout != bind_git_records[shared_zone]
+- name: Plan changes to Git-managed record sets
+  when: bind_has_baseline.stat.exists
   vars:
     line_break: "\n"
     old_lines: "{{ bind_prior_zone.stdout_lines }}"
@@ -39,13 +39,6 @@
     live_lines: "{{ bind_live_records[shared_zone] }}"
     plan: "{{ lookup('ansible.builtin.template', 'shared-update.json.j2') | from_json }}"
   block:
-    - name: Stop if Git and a live client changed the same record set
-      ansible.builtin.assert:
-        that: plan.conflicts | length == 0
-        fail_msg: >-
-          Conflicting records in {{ shared_zone }}: {{ plan.conflicts | join(', ') }}.
-          Reconcile the live values and Git before retrying. No update was sent.
-
     - name: Validate the combined zone before submitting any changes
       ansible.builtin.command:
         argv: [named-checkzone, "{{ shared_zone }}", "-"]
@@ -59,4 +52,5 @@
         bind_shared_plans: >-
           {{ bind_shared_plans | combine({shared_zone: {
              'old_lines': old_lines, 'changes': plan.changes, 'soa': plan.soa}}) }}
+      when: plan.changes | length > 0 or bind_prior_zone.stdout != bind_git_records[shared_zone]
       no_log: true

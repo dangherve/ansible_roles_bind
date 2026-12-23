@@ -63,7 +63,7 @@
     bind_live_records: "{{ dict(bind_checked_live.results | map(attribute='item') | zip(bind_checked_live.results | map(attribute='stdout_lines'))) }}"
   no_log: true
 
-- name: Check all shared zones for conflicts before sending any DNS updates
+- name: Validate Git-managed changes for all shared zones
   ansible.builtin.include_tasks: precheck-shared.yml
   loop: "{{ bind_shared_zones }}"
   loop_control:

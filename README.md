@@ -89,21 +89,11 @@ ansible-playbook bind.yml -l bind -t bind-zones --check
 ansible-playbook bind.yml -l bind -t bind-zones
 ```
 
-The role compares the previous Git records, edited Git records and BIND's
-current file plus journal. A record set means one name and type, including
-its TTL and all values. For example, changing `www A` in Git preserves a
-live `www AAAA` and a live `_acme-challenge TXT`. If both sides changed
-`www A` to different values, the role names the conflict and sends no
-updates for that zone. To accept the live value, put it in Git and rerun.
-You can then make a new edit. A change already present on both sides is safe.
+Git owns the record sets in the zone file. A record set is one name and type, including its TTL and all its values. If you add or change `toto A` in Git, Ansible applies the Git values. If you remove all `toto A` records from Git, Ansible uses the saved baseline to recognize the deletion and removes that set from DNS. Live-only sets, such as `toto AAAA` or `_acme-challenge TXT`, stay in place.
 
-The role checks the merged records with `named-checkzone` and sends one
-signed `nsupdate` transaction per changed zone. An SOA prerequisite rejects
-the transaction if another writer changed the zone during deployment.
-The role verifies the result before advancing the baseline. BIND maintains
-the serial. Git serial edits alone have no live effect. Use self-contained
-zone files, keep each update within one DNS message and manage SOA settings
-and DNSSEC-generated records separately.
+Keep live updates outside the record sets managed in Git. If a live update changes a Git-managed set, the next deployment restores the Git values. If a proposed change cannot coexist with live records, such as adding a CNAME where a live A record already exists, zone validation stops the deployment.
+
+The role checks the merged records with `named-checkzone` and sends one signed `nsupdate` transaction per changed zone. An SOA prerequisite rejects the transaction if another writer changed the zone during deployment. The role verifies the result before advancing the baseline. BIND maintains the serial. Use self-contained zone files, keep each update within one DNS message, and manage SOA settings and DNSSEC-generated records separately.
 
 ## Keep a static name and a dynamic name side by side
 

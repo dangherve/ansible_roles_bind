@@ -1,6 +1,6 @@
 ---
 # ansible-playbook -i localhost, tests/shared-zone.yml
-# This exercises the same three-way comparison as the role without contacting a DNS server.
+# This exercises the same comparison of Git-managed record sets as the role without contacting a DNS server.
 - name: Check Git and live record changes
   hosts: localhost
   gather_facts: false
@@ -19,34 +19,33 @@
     - name: Change a Git record without modifying live-only values
       ansible.builtin.assert:
         that:
-          - plan.conflicts == []
           - plan.changes == ['update delete www.example.com. IN A', 'update add www.example.com. 300 IN A 192.0.2.2']
           - other in plan.candidate and edited in plan.candidate
           - plan.soa == soa.split(None, 4)[4]
 
-    - name: Detect conflicting edits to the same name and type
+    - name: Restore the Git value even when Git has not changed
       ansible.builtin.assert:
         that:
-          - plan.conflicts == ['www.example.com. A']
-          - plan.changes == []
+          - plan.changes == ['update delete www.example.com. IN A', 'update add www.example.com. 300 IN A 192.0.2.1']
+          - other in plan.candidate
       vars:
+        git_lines: "{{ [soa, original] }}"
         live_lines: "{{ [soa, drift, other] }}"
 
-    - name: Preserve live changes to a different record type at the same name
+    - name: Delete a previously managed record and preserve live-only records
       ansible.builtin.assert:
         that:
-          - plan.conflicts == []
           - plan.changes == ['update delete www.example.com. IN A']
-          - ipv6 in plan.candidate
+          - ipv6 in plan.candidate and other in plan.candidate
+          - original not in plan.candidate
       vars:
         ipv6: "www.example.com. 300 IN AAAA 2001:db8::1"
         git_lines: "{{ [soa] }}"
-        live_lines: "{{ [soa, original, ipv6] }}"
+        live_lines: "{{ [soa, original, ipv6, other] }}"
 
     - name: Ignore a Git serial bump and an edit already applied to the live data
       ansible.builtin.assert:
         that:
-          - plan.conflicts == []
           - plan.changes == []
           - other in plan.candidate
       vars:
