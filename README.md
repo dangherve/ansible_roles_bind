@@ -159,7 +159,7 @@ ansible-playbook bind.yml -l bind -t bind-reset
 
 The `bind-reset` tag runs only the reset. The previous `bind_reset_zone` argument is rejected to prevent old single-zone commands from resetting every dynamic zone. For compatibility, `-e bindReset=true` requests the same all-zone reset during a normal run. Leave the flag false in inventory.
 
-The role validates every target before freezing any zone. For each zone whose records differ, BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role checks for a concurrent update, clears the journal through BIND, and backs up the flushed file before installing the Git records. It advances the SOA serial, resumes updates with `rndc thaw`, and checks the loaded serial. For shared zones it also saves the Git baseline used by later deployments.
+The role validates every target before freezing any zone. Each reset restores every targeted zone, including zones whose records already match Git. BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role checks for a concurrent update, clears the journal through BIND, and backs up the flushed file before installing the Git records. It advances the SOA serial, resumes updates with `rndc thaw`, and checks the loaded serial. For shared zones it also saves the Git baseline used by later deployments. A standalone reset reuses the running service and its installed configuration.
 
 Each target must be an active, unsigned dynamic zone on a primary with working local RNDC and a self-contained Git file. After the reset, verify the records and SOA on each authoritative server before resuming clients. The task prints each backup path.
 

@@ -1,6 +1,5 @@
 ---
 - name: Reset the selected zone while BIND continues answering queries
-  when: bind_reset_plans[bind_reset_target].differs
   vars:
     old_serial: "{{ bind_reset_plans[bind_reset_target].serial }}"
     next_serial: "{{ (old_serial | int % 4294967295) + 1 }}"
