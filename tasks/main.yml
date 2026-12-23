@@ -4,17 +4,6 @@
   ansible.builtin.import_tasks: precheck.yml
   any_errors_fatal: true
 
-- name: Reset all dynamic zones only on explicit request
-  ansible.builtin.include_tasks:
-    file: apply-zone.yml
-    apply:
-      tags: [bind, bind-zones]
-  loop: "{{ dns_dynamic_zones }}"
-  loop_control:
-    loop_var: bind_managed_zone
-  when: dns_type == 'master' and (bindReset | bool) and not ansible_check_mode
-  tags: [bind, bind-zones]
-
 - name: Manage primary zone files
   ansible.builtin.include_tasks:
     file: zones.yml
@@ -72,15 +61,17 @@
   ansible.builtin.meta: flush_handlers
   tags: [bind, bind-zones]
 
-- name: Apply Git edits to zones that also accept live updates
+- name: Apply the planned updates or resets to dynamic zones
   ansible.builtin.include_tasks:
     file: apply-zone.yml
     apply:
       tags: [bind, bind-zones]
-  loop: "{{ bind_shared_plans.keys() | list }}"
+  loop: "{{ (bind_reset_plans if (bindReset | bool) else bind_shared_plans).keys() | list }}"
   loop_control:
     loop_var: bind_managed_zone
-  when: dns_type == 'master' and not (bindReset | bool)
+  when:
+    - dns_type == 'master'
+    - not (bindReset | bool) or not ansible_check_mode
   tags: [bind, bind-zones]
 
 - name: Check served data and compare primary servers
