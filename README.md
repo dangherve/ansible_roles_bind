@@ -157,7 +157,7 @@ To apply the reset, run the same command without `--check`.
 ansible-playbook bind.yml -l bind -t bind-zones -e bindReset=true
 ```
 
-Leave `bindReset: false` in inventory for routine deployments. Normal runs apply Git edits and preserve live-only records. Set `bindReset=true` only for a deliberate reset of all dynamic zones. The former `bind_reset_zone` argument is rejected because the reset applies to every dynamic zone on the selected primaries.
+Leave `bindReset: false` in inventory for routine deployments. Normal runs apply Git edits and preserve live-only records. Set `bindReset=true` only for a deliberate reset of all dynamic zones on the selected primaries.
 
 The role validates the Git files before deploying changes. A full run can promote a secondary to primary and reset it in the same run. After loading the configuration, the role checks that BIND is using the expected files before any reset. Each reset restores every targeted zone, including zones whose records already match Git. BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role clears the journal through BIND and replaces the zone file from Git without creating a backup. It uses the SOA serial from Git, resumes updates with `rndc thaw`, and checks the loaded serial. If secondaries need to transfer the reset zone, set a newer serial in Git before running the reset. For shared zones it also saves the Git baseline used by later deployments. The `bind-zones` run reuses the running service and its installed configuration.
 

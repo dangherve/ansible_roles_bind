@@ -34,15 +34,6 @@
     bind_git_sources: {}
   tags: [bind, bind-zones]
 
-- name: Reject the old single-zone reset argument
-  assert:
-    that: bind_reset_zone is not defined
-    fail_msg: >-
-      Reset now applies to every zone in dns_dynamic_zones on the selected
-      primaries. Remove bind_reset_zone only if you intend to reset them all.
-  when: bindReset | bool
-  tags: [bind, bind-zones]
-
 - name: Install BIND
   ansible.builtin.include_tasks:
     file: "setup-{{ ansible_os_family }}.yml"
