@@ -1,0 +1,12 @@
+---
+- name: Confirm BIND is serving the restored zone
+  command:
+    argv: [rndc, zonestatus, "{{ bind_reset_target }}"]
+  register: reset_loaded
+  changed_when: false
+  until: >-
+    reset_loaded.rc == 0 and 'frozen: no' in reset_loaded.stdout_lines and
+    ('files: ' ~ bind_reset_path) in reset_loaded.stdout_lines and
+    ('serial: ' ~ bind_reset_plans[bind_reset_target].git_serial) in reset_loaded.stdout_lines
+  retries: 10
+  delay: 1

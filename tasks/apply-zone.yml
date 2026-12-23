@@ -1,6 +1,6 @@
 ---
 - name: Apply the prepared changes to {{ bind_managed_zone }}
-  include_tasks: "{{ 'reset-zone.yml' if (bindReset | bool) else 'shared-zone.yml' }}"
+  include_tasks: "{{ 'verify-reset-zone.yml' if (bindReset | bool) else 'shared-zone.yml' }}"
   vars:
     bind_reset_target: "{{ bind_managed_zone }}"
     shared_zone: "{{ bind_managed_zone }}"

@@ -85,6 +85,18 @@
         loop_var: bind_reset_target
       when: dns_type == 'master'
 
+- name: Restore dynamic zone files during maintenance
+  include_tasks:
+    file: reset-zones.yml
+    apply:
+      tags: [bind, bind-zones]
+  when:
+    - dns_type == 'master'
+    - bindReset | bool
+    - bind_reset_plans | length > 0
+    - not ansible_check_mode
+  tags: [bind, bind-zones]
+
 - name: Apply the planned updates or resets to dynamic zones
   ansible.builtin.include_tasks:
     file: apply-zone.yml
