@@ -143,7 +143,7 @@ zone such as `dyn.example.com` if names like `titi.dyn.example.com` work for you
 
 ## Reset all dynamic zones to their Git files
 
-Use this only when you intend to **discard all live changes in every zone listed in `dns_dynamic_zones`** on the selected primaries. This includes zones shared with Git. Each zone is restored from the currently checked-out `files/zones/db.<zone>`. Static-only zones and secondary transfers are outside the reset. Pause update clients during the reset so they cannot immediately recreate records.
+Use this only when you intend to **discard all live changes in every zone listed in `dns_dynamic_zones`** on the selected primaries. This includes zones shared with Git. Each zone is restored from the currently checked-out `files/zones/db.<zone>`. Static-only zones and secondary transfers are outside the reset. Pause update clients during the reset. Afterward, rerun any roles or scripts that should recreate live-only records.
 
 Preview on the selected primaries first.
 
