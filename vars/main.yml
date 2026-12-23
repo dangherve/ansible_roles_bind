@@ -5,7 +5,7 @@ bind_shared_zones: "{{ dns_zones | select('in', dns_dynamic_zones) | list }}"
 bind_fragments:
   master: [named.conf.options, named.conf.local, named.conf.dynamic]
   slave: [named.conf.options, named.conf.slaves]
-bind_reset_requested: "{{ (bindReset | bool) or ('bind-reset-zone' in ansible_run_tags) }}"
+bind_reset_requested: "{{ (bindReset | bool) or ('bind-reset' in ansible_run_tags) }}"
 bind_all_zones: "{{ bind_static_zones + dns_dynamic_zones }}"
 bind_reset_path: "{{ bindZoneDirectory }}db.{{ bind_reset_target }}"
 bind_reset_current_soa: "{{ reset_live.stdout_lines | select('match', bind_soa_pattern) | first }}"

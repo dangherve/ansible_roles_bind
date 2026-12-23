@@ -8,12 +8,12 @@
   ansible.builtin.include_tasks:
     file: reset-zone.yml
     apply:
-      tags: [bind, bind-zones, bind-reset-zone]
+      tags: [bind, bind-zones, bind-reset]
   loop: "{{ dns_dynamic_zones }}"
   loop_control:
     loop_var: bind_reset_target
   when: dns_type == 'master' and bind_reset_requested and not ansible_check_mode
-  tags: [bind, bind-zones, bind-reset-zone]
+  tags: [bind, bind-zones, bind-reset]
 
 - name: Manage primary zone files
   ansible.builtin.include_tasks:

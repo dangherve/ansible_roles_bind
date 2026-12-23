@@ -148,16 +148,16 @@ Use this only when you intend to **discard all live changes in every zone listed
 Preview on the selected primaries first.
 
 ```sh
-ansible-playbook bind.yml -l bind -t bind-reset-zone --check
+ansible-playbook bind.yml -l bind -t bind-reset --check
 ```
 
 To apply the reset, run the same command without `--check`.
 
 ```sh
-ansible-playbook bind.yml -l bind -t bind-reset-zone
+ansible-playbook bind.yml -l bind -t bind-reset
 ```
 
-The `bind-reset-zone` tag runs only the reset. The previous `bind_reset_zone` argument is rejected to prevent old single-zone commands from resetting every dynamic zone. For compatibility, `-e bindReset=true` requests the same all-zone reset during a normal run. Leave the flag false in inventory.
+The `bind-reset` tag runs only the reset. The previous `bind_reset_zone` argument is rejected to prevent old single-zone commands from resetting every dynamic zone. For compatibility, `-e bindReset=true` requests the same all-zone reset during a normal run. Leave the flag false in inventory.
 
 The role validates every target before freezing any zone. For each zone whose records differ, BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role checks for a concurrent update, clears the journal through BIND, and backs up the flushed file before installing the Git records. It advances the SOA serial, resumes updates with `rndc thaw`, and checks the loaded serial. For shared zones it also saves the Git baseline used by later deployments.
 
