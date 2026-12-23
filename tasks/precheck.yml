@@ -17,13 +17,13 @@
     zone_pattern: '^[A-Za-z0-9_][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_][A-Za-z0-9_-]*)*[.]?\Z'
     zone_names: "{{ bind_static_zones + dns_dynamic_zones }}"
     normalized_names: "{{ zone_names | map('lower') | map('regex_replace', '[.]$', '') | list }}"
-  tags: [bind, bind-zones, bind-reset, bind-verify]
+  tags: [bind, bind-zones, bind-verify]
 
 - name: Require a single batch for cross-host checks
   ansible.builtin.assert:
     that: ansible_play_batch | length == ansible_play_hosts_all | length
     fail_msg: Run the BIND play with strategy linear and all selected hosts in one batch.
-  tags: [bind, bind-zones, bind-reset, bind-verify]
+  tags: [bind, bind-zones, bind-verify]
 
 - name: Clear per-run state before validation
   ansible.builtin.set_fact:
@@ -32,7 +32,7 @@
     bind_shared_plans: {}
     bind_reset_plans: {}
     bind_git_sources: {}
-  tags: [bind, bind-zones, bind-reset]
+  tags: [bind, bind-zones]
 
 - name: Reject the old single-zone reset argument
   assert:
@@ -40,8 +40,8 @@
     fail_msg: >-
       Reset now applies to every zone in dns_dynamic_zones on the selected
       primaries. Remove bind_reset_zone only if you intend to reset them all.
-  when: bind_reset_requested
-  tags: [bind, bind-zones, bind-reset]
+  when: bindReset | bool
+  tags: [bind, bind-zones]
 
 - name: Install BIND
   ansible.builtin.include_tasks:
@@ -62,12 +62,12 @@
   ansible.builtin.include_tasks:
     file: precheck-reset.yml
     apply:
-      tags: [bind, bind-zones, bind-reset]
+      tags: [bind, bind-zones]
   loop: "{{ dns_dynamic_zones }}"
   loop_control:
     loop_var: bind_reset_target
-  when: dns_type == 'master' and bind_reset_requested
-  tags: [bind, bind-zones, bind-reset]
+  when: dns_type == 'master' and (bindReset | bool)
+  tags: [bind, bind-zones]
 
 - name: Check for the distribution's default zones
   ansible.builtin.stat:
@@ -97,11 +97,11 @@
 - name: Mark this host ready only after all its checks passed
   ansible.builtin.set_fact:
     bind_ready: true
-  tags: [bind, bind-zones, bind-reset]
+  tags: [bind, bind-zones]
 
 - name: Require every targeted host to have passed preflight
   ansible.builtin.assert:
     that: hostvars[item].bind_ready | default(false) | bool
     fail_msg: "Missing preflight for {{ item }}. Run the BIND role together on all selected hosts with strategy linear."
   loop: "{{ ansible_play_hosts_all }}"
-  tags: [bind, bind-zones, bind-reset]
+  tags: [bind, bind-zones]

@@ -148,18 +148,18 @@ Use this only when you intend to **discard all live changes in every zone listed
 Preview on the selected primaries first.
 
 ```sh
-ansible-playbook bind.yml -l bind -t bind-reset --check
+ansible-playbook bind.yml -l bind -t bind-zones -e bindReset=true --check
 ```
 
 To apply the reset, run the same command without `--check`.
 
 ```sh
-ansible-playbook bind.yml -l bind -t bind-reset
+ansible-playbook bind.yml -l bind -t bind-zones -e bindReset=true
 ```
 
-The `bind-reset` tag runs only the reset. The previous `bind_reset_zone` argument is rejected to prevent old single-zone commands from resetting every dynamic zone. For compatibility, `-e bindReset=true` requests the same all-zone reset during a normal run. Leave the flag false in inventory.
+Leave `bindReset: false` in inventory for routine deployments. Normal runs apply Git edits and preserve live-only records. Set `bindReset=true` only for a deliberate reset of all dynamic zones. The former `bind_reset_zone` argument is rejected because the reset applies to every dynamic zone on the selected primaries.
 
-The role validates every target before freezing any zone. Each reset restores every targeted zone, including zones whose records already match Git. BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role checks for a concurrent update, clears the journal through BIND, and backs up the flushed file before installing the Git records. It advances the SOA serial, resumes updates with `rndc thaw`, and checks the loaded serial. For shared zones it also saves the Git baseline used by later deployments. A standalone reset reuses the running service and its installed configuration.
+The role validates every target before freezing any zone. Each reset restores every targeted zone, including zones whose records already match Git. BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role checks for a concurrent update, clears the journal through BIND, and backs up the flushed file before installing the Git records. It advances the SOA serial, resumes updates with `rndc thaw`, and checks the loaded serial. For shared zones it also saves the Git baseline used by later deployments. The `bind-zones` run reuses the running service and its installed configuration.
 
 Each target must be an active, unsigned dynamic zone on a primary with working local RNDC and a self-contained Git file. After the reset, verify the records and SOA on each authoritative server before resuming clients. The task prints each backup path.
 
