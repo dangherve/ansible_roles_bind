@@ -30,7 +30,17 @@
     bind_ready: false
     bind_config_check: {}
     bind_shared_plans: {}
+    bind_reset_plans: {}
     bind_git_sources: {}
+  tags: [bind, bind-zones, bind-reset-zone]
+
+- name: Reject the old single-zone reset argument
+  assert:
+    that: bind_reset_zone is not defined
+    fail_msg: >-
+      Reset now applies to every zone in dns_dynamic_zones on the selected
+      primaries. Remove bind_reset_zone only if you intend to reset them all.
+  when: bind_reset_requested
   tags: [bind, bind-zones, bind-reset-zone]
 
 - name: Install BIND
@@ -48,11 +58,14 @@
   when: dns_type == 'master'
   tags: [bind, bind-zones]
 
-- name: Check the requested reset before any host freezes a zone
+- name: Check all requested resets before any host freezes a zone
   ansible.builtin.include_tasks:
     file: precheck-reset.yml
     apply:
       tags: [bind, bind-zones, bind-reset-zone]
+  loop: "{{ dns_dynamic_zones }}"
+  loop_control:
+    loop_var: bind_reset_target
   when: dns_type == 'master' and bind_reset_requested
   tags: [bind, bind-zones, bind-reset-zone]
 

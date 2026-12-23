@@ -68,4 +68,4 @@
   loop: "{{ bind_shared_zones }}"
   loop_control:
     loop_var: shared_zone
-  when: not bind_reset_requested or shared_zone != (bind_reset_zone | default(''))
+  when: not bind_reset_requested

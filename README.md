@@ -141,45 +141,27 @@ delegation cannot override the child's answer. Each independently updated
 sibling needs its own delegation. For many hosts, consider one shared dynamic
 zone such as `dyn.example.com` if names like `titi.dyn.example.com` work for you.
 
-## Reset one dynamic zone to its Git file
+## Reset all dynamic zones to their Git files
 
-Use this only when you intend to **discard all live changes in one zone**.
-Keep the zone in `dns_dynamic_zones` and keep its parent delegation in place.
-The reset restores all records from the currently checked-out
-`files/zones/db.<zone>`, including records deleted by live updates. Any
-records added since that file was installed disappear from the live zone.
+Use this only when you intend to **discard all live changes in every zone listed in `dns_dynamic_zones`** on the selected primaries. This includes zones shared with Git. Each zone is restored from the currently checked-out `files/zones/db.<zone>`. Static-only zones and secondary transfers are outside the reset. Pause update clients during the reset so they cannot immediately recreate records.
 
-For example, the following restores `titi.example.com` to `2.2.2.2` with the
-example seed. Replace `primary` with the inventory name of your primary.
-Pause update clients for this zone so they cannot immediately recreate records.
-Preview the reset first.
+Preview on the selected primaries first.
 
 ```sh
-ansible-playbook bind.yml -l primary -t bind-reset-zone -e bind_reset_zone=titi.example.com --check
+ansible-playbook bind.yml -l bind -t bind-reset-zone --check
 ```
 
 To apply the reset, run the same command without `--check`.
 
 ```sh
-ansible-playbook bind.yml -l primary -t bind-reset-zone -e bind_reset_zone=titi.example.com
+ansible-playbook bind.yml -l bind -t bind-reset-zone
 ```
 
-Use an exact dynamic zone name. The `bind-reset-zone` tag runs only the
-reset. For compatibility, `-e bindReset=true` also requests a reset during
-a normal run and requires `-e bind_reset_zone=<name>`. Leave the flag false
-in inventory. For a shared zone the reset also updates the Git baseline.
-The role validates the Git file and compares it with the live file plus
-journal. Matching records cause no change. Otherwise
-BIND keeps answering queries while `rndc freeze` pauses updates and flushes
-the journal. The role checks for a concurrent update, asks BIND to clean the
-journal and backs up the flushed file before installing the Git records.
-It advances the live SOA serial for secondaries, resumes updates with
-`rndc thaw` and checks the loaded serial. The Git file stays unchanged.
+The `bind-reset-zone` tag runs only the reset. The previous `bind_reset_zone` argument is rejected to prevent old single-zone commands from resetting every dynamic zone. For compatibility, `-e bindReset=true` requests the same all-zone reset during a normal run. Leave the flag false in inventory.
 
-The reset requires an active, unsigned dynamic primary, working local RNDC
-and a self-contained Git file. After the reset, verify the records and SOA
-on each authoritative server before resuming clients. The task prints the
-local backup path for recovery.
+The role validates every target before freezing any zone. For each zone whose records differ, BIND continues answering queries while `rndc freeze` pauses updates and flushes the journal. The role checks for a concurrent update, clears the journal through BIND, and backs up the flushed file before installing the Git records. It advances the SOA serial, resumes updates with `rndc thaw`, and checks the loaded serial. For shared zones it also saves the Git baseline used by later deployments.
+
+Each target must be an active, unsigned dynamic zone on a primary with working local RNDC and a self-contained Git file. After the reset, verify the records and SOA on each authoritative server before resuming clients. The task prints each backup path.
 
 ## Configure dynamic DNS updates
 

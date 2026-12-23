@@ -4,12 +4,15 @@
   ansible.builtin.import_tasks: precheck.yml
   any_errors_fatal: true
 
-- name: Reset one dynamic zone only on explicit request
+- name: Reset all dynamic zones only on explicit request
   ansible.builtin.include_tasks:
     file: reset-zone.yml
     apply:
       tags: [bind, bind-zones, bind-reset-zone]
-  when: dns_type == 'master' and bind_reset_requested
+  loop: "{{ dns_dynamic_zones }}"
+  loop_control:
+    loop_var: bind_reset_target
+  when: dns_type == 'master' and bind_reset_requested and not ansible_check_mode
   tags: [bind, bind-zones, bind-reset-zone]
 
 - name: Manage primary zone files
